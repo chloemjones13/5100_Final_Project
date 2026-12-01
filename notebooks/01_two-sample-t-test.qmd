@@ -1,0 +1,31 @@
+---
+title: "Two-Sample T-Test"
+format: html
+---
+
+# Exploring Political Polarization
+
+### Research Question: Are members' absolute DW-NOMINATE score (ideological extremity) higher in the 118th Congress (2023-2025) than the 97th (1981-1983), counting each member once?
+
+DESCRIBE TEST USED
+
+DESCRIBE DATA USED
+
+
+```{r}
+# setup and imports
+
+```
+
+```{r}
+# data cleaning
+
+
+```
+
+```{r}
+# t-test
+
+```
+
+CONCLUSION/INTERPRETATION
