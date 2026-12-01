@@ -1,0 +1,110 @@
+---
+title: "Bootstrap confidence interval for the median change in presidential vote margins"
+format: html
+---
+
+## Research question
+
+What was the median within-unit change in absolute presidential vote margin from 2020 to 2024?
+
+The absolute margin is the difference between the Democratic and Republican vote shares, regardless of which party led. Change is measured as the 2024 absolute margin minus the 2020 absolute margin, in percentage points.
+
+## Prepare the election data
+
+```{r}
+library(tidyverse)
+
+elections <- read_csv(
+  "~/Downloads/dataverse_files/countypres_2000-2024.csv",
+  col_types = cols(
+    county_fips = col_character(),
+    candidatevotes = col_double(),
+    totalvotes = col_double()
+  ),
+  show_col_types = FALSE
+) |>
+  filter(
+    year %in% c(2020, 2024),
+    str_detect(county_fips, "^[0-9]{1,5}$")
+  ) |>
+  mutate(
+    county_fips = str_pad(county_fips, width = 5, pad = "0"),
+    is_total = coalesce(str_trim(mode) == "TOTAL", FALSE)
+  )
+
+# Summarize TOTAL rows and voting-mode breakdowns separately.
+vote_sets <- elections |>
+  group_by(year, state_po, county_fips, is_total) |>
+  summarise(
+    reported_total = first(totalvotes),
+    one_reported_total = n_distinct(totalvotes) == 1,
+    recorded_votes = sum(candidatevotes, na.rm = TRUE),
+    dem_votes = sum(candidatevotes[party %in% "DEMOCRAT"], na.rm = TRUE),
+    rep_votes = sum(candidatevotes[party %in% "REPUBLICAN"], na.rm = TRUE),
+    has_both_parties = all(c("DEMOCRAT", "REPUBLICAN") %in% party),
+    missing_major_party_votes = any(
+      is.na(candidatevotes) & party %in% c("DEMOCRAT", "REPUBLICAN")
+    ),
+    .groups = "drop"
+  )
+
+# Keep counts that reconcile with the reported total.
+# Prefer the TOTAL rows when both sets reconcile.
+unit_year <- vote_sets |>
+  filter(
+    one_reported_total,
+    reported_total > 0,
+    recorded_votes == reported_total,
+    has_both_parties,
+    !missing_major_party_votes
+  ) |>
+  group_by(year, state_po, county_fips) |>
+  arrange(desc(is_total), .by_group = TRUE) |>
+  slice_head(n = 1) |>
+  ungroup() |>
+  mutate(abs_margin = 100 * abs(dem_votes - rep_votes) / reported_total)
+```
+
+## Match reporting units
+
+Reporting units are matched by state and reporting ID. Each pair must have a usable margin in both years. Alaska is represented by election districts. Pairing Alaska districts by ID assumes that the matched districts represent comparable areas.
+
+```{r}
+bootstrap_pairs <- unit_year |>
+  select(state_po, county_fips, year, abs_margin) |>
+  pivot_wider(
+    names_from = year,
+    values_from = abs_margin,
+    names_prefix = "margin_"
+  ) |>
+  drop_na(margin_2020, margin_2024) |>
+  mutate(change = margin_2024 - margin_2020)
+
+changes <- bootstrap_pairs$change
+n_pairs <- length(changes)
+observed_median <- median(changes)
+```
+
+## Bootstrap the median change
+
+Each bootstrap sample draws the same number of reporting units as the matched sample, with replacement. Resampling the within-unit changes keeps the two election results paired. The 2.5th and 97.5th percentiles of the bootstrap medians form the 95% percentile confidence interval.
+
+```{r}
+set.seed(5100)
+n_boot <- 10000
+
+bootstrap_medians <- replicate(n_boot, {
+  sampled_rows <- sample.int(n_pairs, size = n_pairs, replace = TRUE)
+  median(changes[sampled_rows])
+})
+
+bootstrap_ci <- quantile(bootstrap_medians, probs = c(0.025, 0.975))
+
+cat("Matched reporting units:", n_pairs, "\n")
+cat("Alaska district pairs:", sum(bootstrap_pairs$state_po == "AK"), "\n")
+cat(sprintf("Median change: %.2f percentage points\n", observed_median))
+cat(sprintf(
+  "95%% bootstrap percentile CI: [%.2f, %.2f] percentage points\n",
+  bootstrap_ci[1], bootstrap_ci[2]
+))
+```
