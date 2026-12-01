@@ -25,6 +25,7 @@ library(ggplot2)
 library(knitr)
 library(dplyr)
 
+
 df <- read.csv("data/raw-data/HSall_members.csv")
 head(df)
 
@@ -93,3 +94,29 @@ From the output:
 
 Because the p-value is extremely small, we reject $H_0$ at the 5% significance level. There is strong statistical evidence that the absolute mean DW-NOMINATE score of the 118th Congress is greather than the absolute mean DW-NOMINATE score of the 97th Congress. **This is to say, the 118th Congress is more ideologically extreme than the 97th Congress.** Further, we are 95% confident that the true differnece in asbolute mean DW-NOMINATE score is greater than approximately $0.1168408$. In context, this means that the absolute mean DW-NOMINATE score of the 118th Congress is estimated to be at least $0.116$ units greater than the absolute mean DW-NOMINATE score of 97th Congress. 
   
+
+## Permutation Test
+
+```{r}
+
+set.seed(123)
+
+observed_diff <- mean(pol118) - mean(pol97)
+
+combined <- c(pol97, pol118)
+
+permutated_diffs <- replicate(10000, {
+    shuffled <- sample(combined)
+
+    shuffled97 <- shuffled[1:length(pol97)]
+    shuffled118 <- shuffled[(length(pol97) + 1):length(combined)]
+
+    mean(shuffled118) - mean(shuffled97)
+})
+
+perm_pvalue <- (sum(permutated_diffs >= observed_diff) + 1) / (10001)
+
+observed_diff
+perm_pvalue
+
+```
