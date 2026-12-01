@@ -1,0 +1,204 @@
+---
+title: "Time Series: Polarization and Economic Uncertainty (1990–2026)"
+format:
+  html:
+    code-fold: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+## Setup
+
+```{r}
+#| label: packages
+# install.packages(c("tidyverse", "forecast", "astsa", "tseries", "plotly"))
+library(tidyverse)
+library(lubridate)
+library(forecast) # auto.arima(), gglagplot(), ndiffs()
+library(astsa) # sarima(), acf2()
+library(tseries) # adf.test(), kpss.test()
+library(plotly)
+
+START_DATE <- as.Date("1990-01-01")
+CONGRESSES <- 101:119 # 101st (1989-91) through 119th (2025-27)
+DATA_DIR <- "data"
+dir.create(DATA_DIR, showWarnings = FALSE)
+```
+
+## 1. Data loading
+
+Each function does one job. Downloads are cached in `data/` so they only run once.
+
+```{r}
+#| label: load-functions
+
+# Download (or read cached) Voteview files for one chamber across congresses.
+# type: "votes", "members", or "rollcalls"; chamber: "H" or "S"
+load_voteview <- function(type, chamber, congresses = CONGRESSES) {
+    cache <- file.path(DATA_DIR, paste0(chamber, "_", type, ".csv"))
+    if (file.exists(cache)) {
+        return(read_csv(cache, show_col_types = FALSE, guess_max = Inf))
+    }
+
+    url_for <- function(cg) {
+        sprintf(
+            "https://voteview.com/static/data/out/%s/%s%d_%s.csv",
+            type, chamber, cg, type
+        )
+    }
+    # Read every column as text first: column types differ across congresses
+    # (e.g. `prob` is numeric in some files, text in others), which breaks bind_rows.
+    df <- map_dfr(congresses, \(cg) read_csv(url_for(cg), col_types = cols(.default = "c"))) |>
+        type_convert(col_types = cols())
+    write_csv(df, cache)
+    df
+}
+
+# Pull one FRED series and average it to quarters.
+# Uses FRED's public CSV endpoint (quantmod::getSymbols fails without an API key).
+# FRED rejects R's default user-agent, so download with a generic one.
+load_fred_quarterly <- function(symbol, start = START_DATE) {
+    url <- paste0("https://fred.stlouisfed.org/graph/fredgraph.csv?id=", symbol)
+    tmp <- tempfile(fileext = ".csv")
+    curl::curl_download(url, tmp, handle = curl::new_handle(useragent = "curl/8"))
+    read_csv(tmp, na = c("", "."), show_col_types = FALSE) |>
+        rename(date = 1, value = 2) |>
+        filter(date >= start) |>
+        mutate(quarter = floor_date(date, "quarter")) |>
+        group_by(quarter) |>
+        summarise(!!symbol := mean(value, na.rm = TRUE), .groups = "drop")
+}
+```
+
+## 2. Build the party-line voting series
+
+A roll call is **party-line** when a majority of Democrats votes opposite a majority of Republicans.
+
+```{r}
+#| label: party-line-functions
+
+# Majority position (TRUE = yea) of each party on each roll call.
+party_majorities <- function(votes, members) {
+    votes |>
+        inner_join(members |> select(congress, chamber, icpsr, party_code),
+            by = c("congress", "chamber", "icpsr")
+        ) |>
+        filter(party_code %in% c(100, 200)) |> # 100 = Dem, 200 = Rep
+        mutate(
+            party = if_else(party_code == 100, "dem", "rep"),
+            yea = cast_code %in% 1:3,
+            nay = cast_code %in% 4:6
+        ) |>
+        group_by(congress, chamber, rollnumber, party) |>
+        summarise(yeas = sum(yea), nays = sum(nay), .groups = "drop") |>
+        mutate(majority_yea = case_when(
+            yeas > nays ~ TRUE,
+            nays > yeas ~ FALSE,
+            TRUE ~ NA
+        )) |> # ties dropped
+        select(-yeas, -nays) |>
+        pivot_wider(names_from = party, values_from = majority_yea)
+}
+
+# Flag each roll call as party-line and attach its date.
+flag_party_line <- function(majorities, rollcalls) {
+    majorities |>
+        filter(!is.na(dem), !is.na(rep)) |>
+        mutate(party_line = dem != rep) |>
+        inner_join(rollcalls |> select(congress, chamber, rollnumber, date),
+            by = c("congress", "chamber", "rollnumber")
+        ) |>
+        mutate(date = as.Date(date)) |>
+        filter(date >= START_DATE)
+}
+
+# Quarterly share of party-line votes (plus vote counts, to spot thin quarters).
+quarterly_party_line <- function(flagged, ...) {
+    flagged |>
+        mutate(quarter = floor_date(date, "quarter")) |>
+        group_by(quarter, ...) |>
+        summarise(
+            party_line_share = mean(party_line),
+            n_votes = n(), .groups = "drop"
+        )
+}
+```
+
+```{r}
+#| label: build-party-line
+
+build_chamber <- function(chamber) {
+    votes <- load_voteview("votes", chamber)
+    members <- load_voteview("members", chamber)
+    rollcalls <- load_voteview("rollcalls", chamber)
+    flag_party_line(party_majorities(votes, members), rollcalls)
+}
+
+flagged <- bind_rows(build_chamber("H"), build_chamber("S"))
+
+pl_combined <- quarterly_party_line(flagged)
+pl_by_chamber <- quarterly_party_line(flagged, chamber)
+
+# Quarters with very few votes (relevant to our question for Dr. Purna)
+pl_by_chamber |>
+    arrange(n_votes) |>
+    head(10)
+```
+
+## 3. Economic uncertainty series
+
+```{r}
+#| label: build-econ
+epu <- load_fred_quarterly("USEPUINDXM") # EPU, monthly -> quarterly mean
+vix <- load_fred_quarterly("VIXCLS") # VIX, daily -> quarterly mean
+```
+
+## 4. Merge into one quarterly table
+
+```{r}
+#| label: merge
+ts_data <- pl_combined |>
+    full_join(epu, by = "quarter") |>
+    full_join(vix, by = "quarter") |>
+    filter(quarter < floor_date(Sys.Date(), "quarter")) |>
+    complete(quarter = seq(min(quarter), max(quarter), by = "quarter")) |>
+    arrange(quarter)
+
+# Check for gaps before converting to ts objects (ts() can't handle missing quarters)
+ts_data |> summarise(across(-quarter, \(x) sum(is.na(x))))
+```
+
+```{r}
+#| label: ts-objects
+to_ts <- function(x, start = START_DATE) {
+    ts(x, start = c(year(start), quarter(start)), frequency = 4)
+}
+
+party_ts <- to_ts(ts_data$party_line_share)
+epu_ts <- to_ts(ts_data$USEPUINDXM)
+vix_ts <- to_ts(ts_data$VIXCLS)
+```
+
+```{r}
+#| label: save-data
+
+# Write one data frame to data/<name>.csv
+save_csv <- function(df, name) {
+    write_csv(df, file.path(DATA_DIR, paste0(name, ".csv")))
+}
+
+save_csv(flagged, "rollcalls_flagged") # every roll call, party-line TRUE/FALSE
+save_csv(pl_combined, "party_line_quarterly") # House + Senate combined
+save_csv(pl_by_chamber, "party_line_by_chamber") # House and Senate separately
+save_csv(epu, "epu_quarterly")
+save_csv(vix, "vix_quarterly")
+save_csv(ts_data, "ts_quarterly") # merged table
+
+# ts objects, so the modeling file can load them directly
+saveRDS(
+    list(party = party_ts, epu = epu_ts, vix = vix_ts),
+    file.path(DATA_DIR, "ts_objects.rds")
+)
+```
