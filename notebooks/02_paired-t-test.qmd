@@ -1,0 +1,102 @@
+---
+title: "Paired t-test of presidential vote margins"
+format: html
+---
+
+## Research question
+
+Did the mean absolute presidential vote margin change from 2000 to 2024 across matched reporting units?
+
+The null hypothesis is that the mean within-unit change is zero. The alternative is that it differs from zero. Change is calculated as the 2024 margin minus the 2000 margin, in percentage points.
+
+## Prepare the election data
+
+```{r}
+library(tidyverse)
+
+elections <- read_csv(
+  "~/Downloads/dataverse_files/countypres_2000-2024.csv",
+  col_types = cols(
+    county_fips = col_character(),
+    candidatevotes = col_double(),
+    totalvotes = col_double()
+  ),
+  show_col_types = FALSE
+) |>
+  filter(
+    year %in% c(2000, 2024),
+    str_detect(county_fips, "^[0-9]{1,5}$")
+  ) |>
+  mutate(
+    county_fips = str_pad(county_fips, width = 5, pad = "0"),
+    is_total = coalesce(str_trim(mode) == "TOTAL", FALSE)
+  )
+```
+
+```{r}
+vote_sets <- elections |>
+  mutate(is_total = coalesce(str_trim(mode) == "TOTAL", FALSE)) |>
+  group_by(year, state_po, county_fips, is_total) |>
+  summarise(
+    reported_total = first(totalvotes),
+    one_reported_total = n_distinct(totalvotes) == 1,
+    recorded_votes = sum(candidatevotes, na.rm = TRUE),
+    dem_votes = sum(candidatevotes[party %in% "DEMOCRAT"], na.rm = TRUE),
+    rep_votes = sum(candidatevotes[party %in% "REPUBLICAN"], na.rm = TRUE),
+    has_both_parties = all(c("DEMOCRAT", "REPUBLICAN") %in% party),
+    missing_major_party_votes = any(
+      is.na(candidatevotes) & party %in% c("DEMOCRAT", "REPUBLICAN")
+    ),
+    .groups = "drop"
+  )
+
+unit_year <- vote_sets |>
+  filter(
+    one_reported_total,
+    reported_total > 0,
+    recorded_votes == reported_total,
+    has_both_parties,
+    !missing_major_party_votes
+  ) |>
+  group_by(year, state_po, county_fips) |>
+  arrange(desc(is_total), .by_group = TRUE) |>
+  slice_head(n = 1) |>
+  ungroup() |>
+  mutate(abs_margin = 100 * abs(dem_votes - rep_votes) / reported_total)
+
+unit_year |> count(year)
+```
+
+## Match reporting units and run the paired t-test
+
+The data are matched by state and reporting ID. Alaska is represented by election districts. Pairing Alaska districts by ID assumes that the matched IDs represent comparable areas across the two elections.
+
+```{r}
+paired_units <- unit_year |>
+  select(state_po, county_fips, year, abs_margin) |>
+  pivot_wider(
+    names_from = year,
+    values_from = abs_margin,
+    names_prefix = "margin_"
+  ) |>
+  drop_na(margin_2000, margin_2024) |>
+  mutate(change = margin_2024 - margin_2000)
+
+paired_test <- t.test(
+  paired_units$margin_2024,
+  paired_units$margin_2000,
+  paired = TRUE,
+  alternative = "two.sided",
+  conf.level = 0.95
+)
+
+cat("Matched reporting units:", nrow(paired_units), "\n")
+cat("Alaska district pairs:", sum(paired_units$state_po == "AK"), "\n")
+cat(sprintf("Mean absolute margin in 2000: %.2f%%\n",
+            mean(paired_units$margin_2000)))
+cat(sprintf("Mean absolute margin in 2024: %.2f%%\n",
+            mean(paired_units$margin_2024)))
+
+paired_test
+```
+
