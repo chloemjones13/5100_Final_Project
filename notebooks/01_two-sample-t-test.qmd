@@ -14,17 +14,76 @@ DESCRIBE DATA USED
 ```{r}
 # setup and imports
 
+library(tidyverse)
+library(ggplot2)
+library(knitr)
+library(dplyr)
+
+df <- read.csv("data/raw-data/HSall_members.csv")
+head(df)
+
 ```
 
 ```{r}
 # data cleaning
 
+head(df)
+
+df <- df |>
+    filter(congress %in% c(97, 118))
+    filter(chamber %in% c("House", "Senate"))
+
+df <- df |>
+    select(congress, chamber, state_abbrev, party_code, bioname, nominate_dim1, nominate_dim2)
+
+df <- df |>
+    mutate(
+        congress = factor(congress, levels = c(97, 118), labels = c("97th", "118th")),
+        abs_dim1 = abs(nominate_dim1))
+
+head(df)
+
+write_csv(df, "data/processed-data/cleaned_HSall_members.csv")
+
+```
+
+```{r}
+# data visualization
+
+df |>
+    ggplot(aes(x = congress, y = abs_dim1, fill = congress)) +
+    geom_boxplot() + ggtitle("DW_NOMINATE Score")
 
 ```
 
 ```{r}
 # t-test
 
+pol97 <- subset(df, select = abs_dim1, subset = congress == "97th", drop=T)
+
+pol118 <- subset(df, select = abs_dim1, subset = congress == "118th", drop=T)
+
+t.test(pol118, pol97, alt="greater")
+
 ```
 
 CONCLUSION/INTERPRETATION
+
+We are comparing the absolute mean DW-NOMINATE score of the 97th congress and the 118th congress. 
+
+The hypotheses are:
+
+$H_0: \mu_{118} - \mu_{97} = 0$
+$H_0: \mu_{118} - \mu_{97} > 0$
+
+where $\mu_{118}$ is the absolute mean DW-NOMINATE score of the 118th Congress and $\mu_{97}$ is the absolute mean DW-NOMINATE score of the 97th Congress.
+
+From the output:
+* Test statistic: $13.894$
+* Degrees of Freedom: $1097.5$
+* p-value: $< 2.2e-16$
+* absolute mean DW-NOMINATE score of 118th: $0.4452$
+* absolute mean DW-Nominate score of 97th: $0.3126$
+
+Because the p-value is extremely small, we reject $H_0$ at the 5% significance level. There is strong statistical evidence that the absolute mean DW-NOMINATE score of the 118th Congress is greather than the absolute mean DW-NOMINATE score of the 97th Congress. **This is to say, the 118th Congress is more ideologically extreme than the 97th Congress.** Further, we are 95% confident that the true differnece in asbolute mean DW-NOMINATE score is greater than approximately $0.1168408$. In context, this means that the absolute mean DW-NOMINATE score of the 118th Congress is estimated to be at least $0.116$ units greater than the absolute mean DW-NOMINATE score of 97th Congress. 
+  
