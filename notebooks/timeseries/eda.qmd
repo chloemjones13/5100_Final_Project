@@ -1,0 +1,195 @@
+---
+title: "Time Series EDA: Polarization and Economic Uncertainty"
+format:
+  html:
+    code-fold: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+## Setup
+
+```{r}
+#| label: setup
+# install.packages(c("tidyverse", "forecast", "astsa", "tseries", "here"))
+library(tidyverse)
+library(forecast) # autoplot(), gglagplot(), ndiffs(), nsdiffs()
+library(astsa) # acf2()
+library(tseries) # adf.test(), kpss.test()
+library(here) # paths from the project root, so this works when rendered
+
+options(readr.show_progress = FALSE)
+theme_set(theme_minimal())
+```
+
+## Load the saved data
+
+```{r}
+#| label: load
+ts_list <- readRDS(here("data", "ts_objects.rds"))
+ts_data <- read_csv(here("data", "ts_quarterly.csv"), show_col_types = FALSE)
+pl_by_chamber <- read_csv(here("data", "party_line_by_chamber.csv"), show_col_types = FALSE)
+
+series_list <- list(
+    "Party-line vote share" = ts_list$party,
+    "EPU"                   = ts_list$epu,
+    "VIX"                   = ts_list$vix
+)
+```
+
+## 1. Look at the raw series
+
+```{r}
+#| label: fn-plot-raw
+# All three series stacked, each on its own y-axis.
+plot_raw_series <- function(ts_data) {
+    ts_data |>
+        select(quarter,
+            `Party-line vote share` = party_line_share,
+            EPU = USEPUINDXM, VIX = VIXCLS
+        ) |>
+        pivot_longer(-quarter, names_to = "series") |>
+        ggplot(aes(quarter, value)) +
+        geom_line() +
+        geom_vline(xintercept = as.Date("1995-01-01"), linetype = "dashed", colour = "grey50") +
+        facet_wrap(~series, ncol = 1, scales = "free_y") +
+        labs(
+            x = NULL, y = NULL, title = "Quarterly series, 1990–2026",
+            subtitle = "Dashed line: 104th Congress begins (Republican House, Jan 1995)"
+        )
+}
+```
+
+```{r}
+#| label: raw-plot
+#| fig-height: 7
+plot_raw_series(ts_data)
+```
+
+**What to look for:** Does party-line share trend upward? Do EPU and VIX spike at the same times (2001, 2008, 2011, 2020)? Is there a visible jump around 1995?
+
+```{r}
+#| label: summary-stats
+# Basic summary of each series
+ts_data |>
+    select(party_line_share, USEPUINDXM, VIXCLS) |>
+    pivot_longer(everything(), names_to = "series") |>
+    group_by(series) |>
+    summarise(
+        n = n(), mean = mean(value), sd = sd(value),
+        min = min(value), median = median(value), max = max(value)
+    )
+```
+
+## 2. House vs. Senate, and votes per quarter
+
+```{r}
+#| label: fn-chamber
+plot_by_chamber <- function(pl_by_chamber, y, y_label) {
+    ggplot(pl_by_chamber, aes(quarter, {{ y }}, colour = chamber)) +
+        geom_line() +
+        labs(x = NULL, y = y_label, colour = NULL)
+}
+```
+
+```{r}
+#| label: chamber-plots
+plot_by_chamber(pl_by_chamber, party_line_share, "Party-line vote share") +
+    ggtitle("Party-line voting by chamber")
+plot_by_chamber(pl_by_chamber, n_votes, "Roll-call votes") +
+    ggtitle("Votes per quarter by chamber")
+```
+
+**What to look for:** Do the chambers trend together? Is the Senate noisier? Are Q4 vote counts lower in election years?
+
+## 3. Classical decomposition
+
+```{r}
+#| label: fn-decomp
+# Split a series into trend + seasonal + remainder.
+plot_decomposition <- function(x, name) {
+    autoplot(decompose(x, type = "additive")) + ggtitle(paste("Decomposition:", name))
+}
+```
+
+```{r}
+#| label: decomp
+#| fig-height: 6
+iwalk(series_list, \(x, name) print(plot_decomposition(x, name)))
+```
+
+**What to look for:** Is the trend panel steadily rising (party-line share) or mostly flat with spikes (EPU, VIX)? Is the seasonal panel small compared to the data? If so, seasonality doesn't matter much.
+
+## 4. Lag plots
+
+```{r}
+#| label: fn-lag
+plot_lags <- function(x, name) {
+    gglagplot(x, lags = 4, do.lines = FALSE) + ggtitle(paste("Lag plots:", name))
+}
+```
+
+```{r}
+#| label: lags
+#| fig-height: 5
+iwalk(series_list, \(x, name) print(plot_lags(x, name)))
+```
+
+**What to look for:** Points along a tight diagonal mean this quarter strongly depends on the previous one. A cloud with no shape means little dependence.
+
+## 5. ACF and PACF
+
+```{r}
+#| label: fn-acf
+plot_acf_pacf <- function(x, name, max_lag = 24) {
+    invisible(acf2(x, max.lag = max_lag, main = name))
+}
+```
+
+```{r}
+#| label: acf
+iwalk(series_list, \(x, name) plot_acf_pacf(x, name))
+```
+
+**What to look for:** An ACF that dies off slowly means the series isn't stationary (trend). Spikes at lags 4, 8, 12 mean seasonality.
+
+## 6. Stationarity tests
+
+```{r}
+#| label: fn-stationarity
+# ADF: H0 = NOT stationary (small p -> stationary)
+# KPSS: H0 = stationary (small p -> NOT stationary)
+stationarity_tests <- function(x, name) {
+    tibble(
+        series = name,
+        adf_p = adf.test(x)$p.value,
+        kpss_p = kpss.test(x, null = "Level")$p.value,
+        ndiffs = ndiffs(x), # regular differences needed
+        nsdiffs = nsdiffs(x) # seasonal differences needed
+    )
+}
+```
+
+```{r}
+#| label: stationarity-raw
+imap(series_list, stationarity_tests) |> list_rbind()
+```
+
+## 7. After differencing
+
+```{r}
+#| label: difference
+diff_list <- map(series_list, diff)
+
+imap(diff_list, \(x, name) stationarity_tests(x, paste(name, "(differenced)"))) |>
+    list_rbind()
+```
+
+```{r}
+#| label: acf-diff
+iwalk(diff_list, \(x, name) plot_acf_pacf(x, paste(name, "(differenced)")))
+```
+
+**What to look for:** After one difference, ADF p should be small and KPSS p large. The ACF/PACF of the differenced series show which AR and MA terms to try in the ARIMA models next.
