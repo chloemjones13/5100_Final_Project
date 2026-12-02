@@ -32,9 +32,9 @@ REP <- 200
 YEA_CODES <- 1:3
 NAY_CODES <- 4:6
 
-DATA_DIR <- here("data") # written by data_collection.qmd
-PROCESSED_DIR <- here("data", "processed") # written here
-dir.create(PROCESSED_DIR, showWarnings = FALSE)
+DATA_DIR <- here("data","raw_timeseries") # written by data_collection.qmd
+PROCESSED_DIR <- here("data", "processed_timeseries") # written here
+dir.create(PROCESSED_DIR, recursive = TRUE, showWarnings = FALSE)
 
 # Every quarter the analysis should cover, as quarter-start dates
 EXPECTED_QUARTERS <- seq(floor_date(START_DATE, "quarter"), floor_date(END_DATE, "quarter"), by = "quarter")
@@ -295,7 +295,7 @@ pl_by_chamber |>
 A roll call is **party-line** when a majority of Democrats votes opposite a majority of Republicans. This is how `data_collection.qmd` handles every edge case:
 
 | Case | Handling |
-|---|---|
+|------------------------------------|------------------------------------|
 | **Yea / nay** | Yea = cast codes 1–3 (yea, paired yea, announced yea). Nay = codes 4–6 (announced nay, paired nay, nay). Paired and announced positions count because they state a position. |
 | **Abstentions and absences** | Codes 7–9 (present, not voting) and 0 (not a member) are ignored. They don't count toward either side. |
 | **Independents and third parties** | Members whose party code isn't 100 (Democrat) or 200 (Republican) are left out of the party majorities. The roll call itself still counts. |

@@ -29,9 +29,10 @@ theme_set(theme_minimal())
 
 ```{r}
 #| label: load
-ts_list <- readRDS(here("data", "ts_objects.rds"))
-ts_data <- read_csv(here("data", "ts_quarterly.csv"), show_col_types = FALSE)
-pl_by_chamber <- read_csv(here("data", "party_line_by_chamber.csv"), show_col_types = FALSE)
+ts_list <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+ts_data <- read_csv(here("data", "processed_timeseries", "ts_quarterly.csv"), show_col_types = FALSE)
+pl_by_chamber <- read_csv(here("data", "processed_timeseries", "party_line_quarterly.csv"), show_col_types = FALSE) |>
+    filter(chamber != "Combined")
 
 series_list <- list(
     "Party-line vote share" = ts_list$party,
@@ -49,7 +50,7 @@ plot_raw_series <- function(ts_data) {
     ts_data |>
         select(quarter,
             `Party-line vote share` = party_line_share,
-            EPU = USEPUINDXM, VIX = VIXCLS
+            EPU = epu, VIX = vix
         ) |>
         pivot_longer(-quarter, names_to = "series") |>
         ggplot(aes(quarter, value)) +
@@ -75,7 +76,7 @@ plot_raw_series(ts_data)
 #| label: summary-stats
 # Basic summary of each series
 ts_data |>
-    select(party_line_share, USEPUINDXM, VIXCLS) |>
+    select(party_line_share, epu, vix) |>
     pivot_longer(everything(), names_to = "series") |>
     group_by(series) |>
     summarise(
@@ -99,8 +100,8 @@ plot_by_chamber <- function(pl_by_chamber, y, y_label) {
 #| label: chamber-plots
 plot_by_chamber(pl_by_chamber, party_line_share, "Party-line vote share") +
     ggtitle("Party-line voting by chamber")
-plot_by_chamber(pl_by_chamber, n_votes, "Roll-call votes") +
-    ggtitle("Votes per quarter by chamber")
+plot_by_chamber(pl_by_chamber, n_eligible, "Eligible roll-call votes") +
+    ggtitle("Eligible votes per quarter by chamber")
 ```
 
 **What to look for:** Do the chambers trend together? Is the Senate noisier? Are Q4 vote counts lower in election years?
@@ -144,7 +145,7 @@ iwalk(series_list, \(x, name) print(plot_lags(x, name)))
 
 ```{r}
 #| label: fn-acf
-plot_acf_pacf <- function(x, name, max_lag = 24) {
+plot_acf_pacf <- function(x, name, max_lag = 100) {
     invisible(acf2(x, max.lag = max_lag, main = name))
 }
 ```

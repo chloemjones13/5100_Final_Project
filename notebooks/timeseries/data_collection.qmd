@@ -21,9 +21,9 @@ library(here) # paths from the project root, so every notebook reads/writes the 
 START_DATE <- as.Date("1990-01-01")
 END_DATE <- as.Date("2026-09-30") # last complete quarter (2026 Q3); fixed so re-renders give the same data
 CONGRESSES <- 101:119 # 101st (1989-91) through 119th (2025-27)
-DATA_DIR <- here("data")
+DATA_DIR <- here("data", "raw_timeseries")
 REFRESH_CACHE <- FALSE # set TRUE to re-download Voteview files (e.g. new 119th Congress votes)
-dir.create(DATA_DIR, showWarnings = FALSE)
+dir.create(DATA_DIR, recursive = TRUE, showWarnings = FALSE)
 ```
 
 ## 1. Data loading
