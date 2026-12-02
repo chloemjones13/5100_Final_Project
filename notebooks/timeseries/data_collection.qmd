@@ -13,17 +13,16 @@ execute:
 
 ```{r}
 #| label: packages
-# install.packages(c("tidyverse", "forecast", "astsa", "tseries", "plotly"))
+# Install packages with requirements.txt (see README)
 library(tidyverse)
 library(lubridate)
-library(forecast) # auto.arima(), gglagplot(), ndiffs()
-library(astsa) # sarima(), acf2()
-library(tseries) # adf.test(), kpss.test()
-library(plotly)
+library(here) # paths from the project root, so every notebook reads/writes the same data/
 
 START_DATE <- as.Date("1990-01-01")
+END_DATE <- as.Date("2026-09-30") # last complete quarter (2026 Q3); fixed so re-renders give the same data
 CONGRESSES <- 101:119 # 101st (1989-91) through 119th (2025-27)
-DATA_DIR <- "data"
+DATA_DIR <- here("data")
+REFRESH_CACHE <- FALSE # set TRUE to re-download Voteview files (e.g. new 119th Congress votes)
 dir.create(DATA_DIR, showWarnings = FALSE)
 ```
 
@@ -38,7 +37,7 @@ Each function does one job. Downloads are cached in `data/` so they only run onc
 # type: "votes", "members", or "rollcalls"; chamber: "H" or "S"
 load_voteview <- function(type, chamber, congresses = CONGRESSES) {
     cache <- file.path(DATA_DIR, paste0(chamber, "_", type, ".csv"))
-    if (file.exists(cache)) {
+    if (file.exists(cache) && !REFRESH_CACHE) {
         return(read_csv(cache, show_col_types = FALSE, guess_max = Inf))
     }
 
@@ -111,7 +110,7 @@ flag_party_line <- function(majorities, rollcalls) {
             by = c("congress", "chamber", "rollnumber")
         ) |>
         mutate(date = as.Date(date)) |>
-        filter(date >= START_DATE)
+        filter(date >= START_DATE, date <= END_DATE)
 }
 
 # Quarterly share of party-line votes (plus vote counts, to spot thin quarters).
@@ -141,7 +140,7 @@ flagged <- bind_rows(build_chamber("H"), build_chamber("S"))
 pl_combined <- quarterly_party_line(flagged)
 pl_by_chamber <- quarterly_party_line(flagged, chamber)
 
-# Quarters with very few votes (relevant to our question for Dr. Purna)
+# Quarters with very few votes
 pl_by_chamber |>
     arrange(n_votes) |>
     head(10)
@@ -172,13 +171,14 @@ ts_data |> summarise(across(-quarter, \(x) sum(is.na(x))))
 
 ```{r}
 #| label: ts-objects
-to_ts <- function(x, start = START_DATE) {
+to_ts <- function(x, start) {
     ts(x, start = c(year(start), quarter(start)), frequency = 4)
 }
 
-party_ts <- to_ts(ts_data$party_line_share)
-epu_ts <- to_ts(ts_data$USEPUINDXM)
-vix_ts <- to_ts(ts_data$VIXCLS)
+first_quarter <- min(ts_data$quarter)
+party_ts <- to_ts(ts_data$party_line_share, first_quarter)
+epu_ts <- to_ts(ts_data$USEPUINDXM, first_quarter)
+vix_ts <- to_ts(ts_data$VIXCLS, first_quarter)
 ```
 
 ```{r}
