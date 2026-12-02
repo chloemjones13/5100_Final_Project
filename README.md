@@ -72,6 +72,15 @@ cd 5100_Final_Project
 
 Open the notebooks in `notebooks/` and follow their data-loading and analysis instructions. Refer to the proposal for additional methodological context.
 
+
+### Install dependencies
+ 
+The notebooks are Quarto (`.qmd`) files with R code. You'll need [R](https://cran.r-project.org/) and [Quarto](https://quarto.org/docs/get-started/) installed. Then install the R packages listed in [`requirements.txt`](requirements.txt) from the project root:
+ 
+```bash
+Rscript -e 'install.packages(readLines("requirements.txt", warn = FALSE) |> trimws() |> grep(pattern = "^[^#]", value = TRUE))'
+```
+
 ## AI Usage Disclosure
 
 Generative AI tools, including ChatGPT, were used to assist with writing and debugging code, reviewing statistical methods and assumptions, improving code readability, and drafting documentation. All AI-generated code and suggestions were reviewed by the team. The team is responsible for the final implementation, statistical interpretations, and conclusions.
