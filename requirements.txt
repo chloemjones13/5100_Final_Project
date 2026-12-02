@@ -1,0 +1,23 @@
+# R packages needed to render the notebooks in notebooks/ (Quarto + knitr).
+# Install everything with:
+#   Rscript -e 'install.packages(readLines("requirements.txt", warn = FALSE) |> trimws() |> grep(pattern = "^[^#]", value = TRUE))'
+
+# Rendering .qmd files with R chunks
+rmarkdown
+knitr
+
+# Data wrangling + plotting (tidyverse includes dplyr, ggplot2, readr, purrr, lubridate)
+tidyverse
+ggplot2
+dplyr
+lubridate
+
+# Time series (notebooks/timeseries/)
+forecast
+astsa
+tseries
+plotly
+
+# Utilities
+here
+curl
