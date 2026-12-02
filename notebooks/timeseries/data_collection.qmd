@@ -58,13 +58,13 @@ load_voteview <- function(type, chamber, congresses = CONGRESSES) {
 # Pull one FRED series and average it to quarters.
 # Uses FRED's public CSV endpoint (quantmod::getSymbols fails without an API key).
 # FRED rejects R's default user-agent, so download with a generic one.
-load_fred_quarterly <- function(symbol, start = START_DATE) {
+load_fred_quarterly <- function(symbol, start = START_DATE, end = END_DATE) {
     url <- paste0("https://fred.stlouisfed.org/graph/fredgraph.csv?id=", symbol)
-    tmp <- tempfile(fileext = ".csv")
-    curl::curl_download(url, tmp, handle = curl::new_handle(useragent = "curl/8"))
-    read_csv(tmp, na = c("", "."), show_col_types = FALSE) |>
+    raw_path <- file.path(DATA_DIR, paste0("fred_", symbol, "_raw.csv")) # kept so cleaning.qmd can check coverage
+    curl::curl_download(url, raw_path, handle = curl::new_handle(useragent = "curl/8"))
+    read_csv(raw_path, na = c("", "."), show_col_types = FALSE) |>
         rename(date = 1, value = 2) |>
-        filter(date >= start) |>
+        filter(date >= start, date <= end) |>
         mutate(quarter = floor_date(date, "quarter")) |>
         group_by(quarter) |>
         summarise(!!symbol := mean(value, na.rm = TRUE), .groups = "drop")
@@ -161,7 +161,6 @@ vix <- load_fred_quarterly("VIXCLS") # VIX, daily -> quarterly mean
 ts_data <- pl_combined |>
     full_join(epu, by = "quarter") |>
     full_join(vix, by = "quarter") |>
-    filter(quarter < floor_date(Sys.Date(), "quarter")) |>
     complete(quarter = seq(min(quarter), max(quarter), by = "quarter")) |>
     arrange(quarter)
 
