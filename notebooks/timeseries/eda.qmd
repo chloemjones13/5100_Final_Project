@@ -70,8 +70,6 @@ plot_raw_series <- function(ts_data) {
 plot_raw_series(ts_data)
 ```
 
-**What to look for:** Does party-line share trend upward? Do EPU and VIX spike at the same times (2001, 2008, 2011, 2020)? Is there a visible jump around 1995?
-
 ```{r}
 #| label: summary-stats
 # Basic summary of each series
@@ -104,8 +102,6 @@ plot_by_chamber(pl_by_chamber, n_eligible, "Eligible roll-call votes") +
     ggtitle("Eligible votes per quarter by chamber")
 ```
 
-**What to look for:** Do the chambers trend together? Is the Senate noisier? Are Q4 vote counts lower in election years?
-
 ## 3. Classical decomposition
 
 ```{r}
@@ -122,8 +118,6 @@ plot_decomposition <- function(x, name) {
 iwalk(series_list, \(x, name) print(plot_decomposition(x, name)))
 ```
 
-**What to look for:** Is the trend panel steadily rising (party-line share) or mostly flat with spikes (EPU, VIX)? Is the seasonal panel small compared to the data? If so, seasonality doesn't matter much.
-
 ## 4. Lag plots
 
 ```{r}
@@ -139,8 +133,6 @@ plot_lags <- function(x, name) {
 iwalk(series_list, \(x, name) print(plot_lags(x, name)))
 ```
 
-**What to look for:** Points along a tight diagonal mean this quarter strongly depends on the previous one. A cloud with no shape means little dependence.
-
 ## 5. ACF and PACF
 
 ```{r}
@@ -154,8 +146,6 @@ plot_acf_pacf <- function(x, name, max_lag = 100) {
 #| label: acf
 iwalk(series_list, \(x, name) plot_acf_pacf(x, name))
 ```
-
-**What to look for:** An ACF that dies off slowly means the series isn't stationary (trend). Spikes at lags 4, 8, 12 mean seasonality.
 
 ## 6. Stationarity tests
 
@@ -193,5 +183,3 @@ imap(diff_list, \(x, name) stationarity_tests(x, paste(name, "(differenced)"))) 
 #| label: acf-diff
 iwalk(diff_list, \(x, name) plot_acf_pacf(x, paste(name, "(differenced)")))
 ```
-
-**What to look for:** After one difference, ADF p should be small and KPSS p large. The ACF/PACF of the differenced series show which AR and MA terms to try in the ARIMA models next.
