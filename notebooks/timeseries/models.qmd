@@ -10,4 +10,162 @@ execute:
   message: false
 ---
 
-##
+## Setup
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(forecast) # Arima(), auto.arima(), ndiffs(), checkresiduals()
+library(kableExtra)
+library(here)
+```
+
+## Load the saved data
+
+```{r}
+#| label: load
+ts_list <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+
+series_list <- list(
+    "Party-line vote share" = ts_list$party,
+    "EPU"                   = ts_list$epu,
+    "VIX"                   = ts_list$vix
+)
+```
+
+## 1. Choose d first
+
+AIC/BIC are only comparable between models with the **same d** (differencing changes the data the likelihood is computed on). So d is fixed from the stationarity tests, then p and q are searched.
+
+From the EDA: party-line share and EPU need one difference (`ndiffs = 1`); VIX is already stationary (`ndiffs = 0`, KPSS p = 0.1). No seasonal differencing for any of them (`nsdiffs = 0`).
+
+```{r}
+#| label: choose-d
+d_by_series <- map_int(series_list, ndiffs)
+d_by_series
+```
+
+## 2. Grid-search functions
+
+```{r}
+#| label: fn-fit-one
+# Fit one ARIMA(p, d, q) and return its information criteria as a one-row tibble.
+# Returns NULL if the fit fails or doesn't converge.
+fit_one_arima <- function(x, p, d, q, constant) {
+    model <- tryCatch(
+        Arima(x, order = c(p, d, q), include.constant = constant, method = "ML"),
+        error = function(e) NULL
+    )
+    if (is.null(model) || model$code != 0) {
+        return(NULL)
+    }
+    tibble(
+        p = p, d = d, q = q, constant = constant,
+        AIC = model$aic, AICc = model$aicc, BIC = model$bic
+    )
+}
+```
+
+```{r}
+#| label: fn-grid
+# Fit every ARIMA(p, d, q) for p in 0:p_max, q in 0:q_max, with and without a
+# constant (the mean when d = 0, the drift when d = 1). d is held fixed.
+arima_grid_search <- function(x, d, p_max = 4, q_max = 4) {
+    constants <- if (d <= 1) c(FALSE, TRUE) else FALSE
+    expand_grid(p = 0:p_max, q = 0:q_max, constant = constants) |>
+        pmap(\(p, q, constant) fit_one_arima(x, p, d, q, constant)) |>
+        list_rbind() |>
+        arrange(AICc)
+}
+```
+
+```{r}
+#| label: fn-best
+# One row per criterion: which order wins under AIC, AICc and BIC.
+best_by_criterion <- function(grid) {
+    map(c("AIC", "AICc", "BIC"), \(crit) {
+        grid |>
+            slice_min(.data[[crit]], n = 1, with_ties = FALSE) |>
+            mutate(criterion = crit, .before = 1)
+    }) |> list_rbind()
+}
+```
+
+```{r}
+#| label: fn-table
+# Top-n models from the grid, best AICc highlighted.
+show_grid <- function(grid, name, n = 10) {
+    grid |>
+        slice_head(n = n) |>
+        mutate(across(c(AIC, AICc, BIC), \(v) round(v, 2))) |>
+        kbl(align = "c", caption = paste("Top", n, "ARIMA models by AICc:", name)) |>
+        kable_styling(full_width = FALSE, position = "center") |>
+        row_spec(1, bold = TRUE, background = "#FFFF99")
+}
+```
+
+## 3. Run the search
+
+```{r}
+#| label: run-grid
+grids <- imap(series_list, \(x, name) arima_grid_search(x, d = d_by_series[[name]]))
+```
+
+```{r}
+#| label: grid-tables
+#| results: asis
+iwalk(grids, \(g, name) print(show_grid(g, name)))
+```
+
+```{r}
+#| label: best-orders
+best_orders <- imap(grids, \(g, name) best_by_criterion(g) |> mutate(series = name, .before = 1)) |>
+    list_rbind()
+best_orders
+```
+
+## 4. Compare with auto.arima
+
+`auto.arima()` with `stepwise = FALSE, approximation = FALSE` searches the full space instead of taking shortcuts, so it should agree with the grid (or come close).
+
+```{r}
+#| label: fn-auto
+auto_order <- function(x, d) {
+    fit <- auto.arima(x, d = d, seasonal = FALSE, stepwise = FALSE, approximation = FALSE)
+    tibble(
+        p = arimaorder(fit)[["p"]], d = arimaorder(fit)[["d"]], q = arimaorder(fit)[["q"]],
+        AICc = fit$aicc, BIC = fit$bic
+    )
+}
+```
+
+```{r}
+#| label: auto
+imap(series_list, \(x, name) auto_order(x, d_by_series[[name]]) |> mutate(series = name, .before = 1)) |>
+    list_rbind()
+```
+
+## 5. Fit the chosen models and check residuals
+
+Default pick is the best AICc model. If BIC picks a smaller model with nearly the same AICc (within ~2), prefer the smaller one.
+
+```{r}
+#| label: fn-refit
+# Refit the winning row of a grid as a full Arima object.
+refit_best <- function(x, grid) {
+    best <- slice_head(grid, n = 1)
+    Arima(x, order = c(best$p, best$d, best$q), include.constant = best$constant, method = "ML")
+}
+```
+
+```{r}
+#| label: final-models
+final_models <- map2(series_list, grids, refit_best)
+final_models
+```
+
+```{r}
+#| label: residuals
+# Ljung-Box p > 0.05 means no leftover autocorrelation (what we want).
+iwalk(final_models, \(m, name) checkresiduals(m, main = name))
+```
