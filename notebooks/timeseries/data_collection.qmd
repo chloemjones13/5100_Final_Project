@@ -178,6 +178,9 @@ first_quarter <- min(ts_data$quarter)
 party_ts <- to_ts(ts_data$party_line_share, first_quarter)
 epu_ts <- to_ts(ts_data$USEPUINDXM, first_quarter)
 vix_ts <- to_ts(ts_data$VIXCLS, first_quarter)
+
+str(party_ts)
+party_ts
 ```
 
 ```{r}
