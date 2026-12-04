@@ -1,0 +1,250 @@
+---
+title: "County presidential vote margins, 2000–2024"
+format: html
+---
+
+## Research question
+
+How did the size and distribution of presidential vote margins change from
+2000 to 2024?
+
+The absolute margin is the absolute difference between Democratic and
+Republican vote shares, using all presidential votes as the denominator.
+Each reporting unit receives equal weight. The data contain counties and
+county equivalents, with election districts used for Alaska.
+
+## Prepare the election data
+
+```{r}
+library(tidyverse)
+
+election_years <- seq(2000, 2024, by = 4)
+
+elections <- read_csv(
+  "data/raw-data/countypres_2000-2024.csv",
+  col_types = cols(
+    county_fips = col_character(),
+    candidatevotes = col_double(),
+    totalvotes = col_double()
+  ),
+  show_col_types = FALSE
+) |>
+  filter(
+    year %in% election_years,
+    str_detect(county_fips, "^[0-9]{1,5}$")
+  ) |>
+  mutate(
+    county_fips = str_pad(county_fips, width = 5, pad = "0"),
+    is_total = coalesce(str_trim(mode) == "TOTAL", FALSE)
+  )
+
+# Check the TOTAL rows and voting-mode breakdowns separately.
+vote_sets <- elections |>
+  group_by(year, state_po, county_fips, is_total) |>
+  summarise(
+    reported_total = first(totalvotes),
+    one_reported_total = n_distinct(totalvotes) == 1,
+    recorded_votes = sum(candidatevotes, na.rm = TRUE),
+    dem_votes = sum(candidatevotes[party %in% "DEMOCRAT"], na.rm = TRUE),
+    rep_votes = sum(candidatevotes[party %in% "REPUBLICAN"], na.rm = TRUE),
+    has_both_parties = all(c("DEMOCRAT", "REPUBLICAN") %in% party),
+    missing_major_party_votes = any(
+      is.na(candidatevotes) & party %in% c("DEMOCRAT", "REPUBLICAN")
+    ),
+    .groups = "drop"
+  )
+
+# Keep one reconciled vote total per reporting unit and year.
+# Prefer TOTAL rows when both options reconcile.
+unit_year <- vote_sets |>
+  filter(
+    one_reported_total,
+    reported_total > 0,
+    recorded_votes == reported_total,
+    has_both_parties,
+    !missing_major_party_votes
+  ) |>
+  group_by(year, state_po, county_fips) |>
+  arrange(desc(is_total), .by_group = TRUE) |>
+  slice_head(n = 1) |>
+  ungroup() |>
+  mutate(abs_margin = 100 * abs(dem_votes - rep_votes) / reported_total)
+```
+
+## Check data coverage
+
+The coverage table counts reporting units with valid IDs before and after
+the vote-total check. The state breakdown shows where that check removed
+the most units in 2024.
+
+```{r}
+source_units <- elections |>
+  distinct(year, state_po, county_fips)
+
+units_to_review <- source_units |>
+  anti_join(unit_year, by = c("year", "state_po", "county_fips"))
+
+coverage <- source_units |>
+  count(year, name = "units_before_check") |>
+  left_join(
+    unit_year |> count(year, name = "units_retained"),
+    by = "year"
+  ) |>
+  mutate(
+    units_retained = coalesce(units_retained, 0L),
+    units_excluded = units_before_check - units_retained
+  )
+
+knitr::kable(coverage)
+
+units_to_review |>
+  filter(year == 2024) |>
+  count(state_po, name = "units_excluded", sort = TRUE) |>
+  knitr::kable()
+```
+
+## Compare margins across elections
+
+The summary table reports the center and spread of absolute margins.
+The boxplots show how the distribution changed across the seven elections.
+Each election uses all reporting units that passed the vote-total check
+for that year.
+
+```{r}
+unit_year |>
+  group_by(year) |>
+  summarise(
+    reporting_units = n(),
+    mean_margin = mean(abs_margin),
+    median_margin = median(abs_margin),
+    sd_margin = sd(abs_margin),
+    iqr_margin = IQR(abs_margin),
+    .groups = "drop"
+  ) |>
+  knitr::kable(digits = 2)
+
+ggplot(unit_year, aes(x = factor(year), y = abs_margin)) +
+  geom_boxplot(fill = "#82B5C4", outlier.alpha = 0.25) +
+  labs(
+    title = "Distribution of absolute presidential vote margins",
+    x = "Election year",
+    y = "Absolute margin (percentage points)"
+  ) +
+  theme_minimal()
+```
+
+## Explore within-unit changes
+
+For each comparison, reporting units must have usable margins in both
+years. A positive change means the result was more lopsided in 2024.
+Matching by reporting ID assumes the areas are comparable across years,
+including Alaska's election districts.
+
+```{r}
+matched_margins <- unit_year |>
+  filter(year %in% c(2000, 2020, 2024)) |>
+  select(state_po, county_fips, year, abs_margin) |>
+  pivot_wider(
+    names_from = year,
+    values_from = abs_margin,
+    names_prefix = "margin_"
+  )
+
+matched_changes <- matched_margins |>
+  transmute(
+    state_po,
+    county_fips,
+    `2000 to 2024` = margin_2024 - margin_2000,
+    `2020 to 2024` = margin_2024 - margin_2020
+  ) |>
+  pivot_longer(
+    cols = c(`2000 to 2024`, `2020 to 2024`),
+    names_to = "comparison",
+    values_to = "change",
+    values_drop_na = TRUE
+  )
+
+matched_changes |>
+  group_by(comparison) |>
+  summarise(
+    matched_units = n(),
+    alaska_district_pairs = sum(state_po == "AK"),
+    mean_change = mean(change),
+    median_change = median(change),
+    pct_with_wider_margins = 100 * mean(change > 0),
+    .groups = "drop"
+  ) |>
+  knitr::kable(digits = 2)
+
+ggplot(matched_changes, aes(x = change)) +
+  geom_histogram(binwidth = 5, boundary = 0, fill = "#39798E", color = "white") +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  facet_wrap(~ comparison, ncol = 1) +
+  labs(
+    title = "Within-unit changes in absolute presidential vote margins",
+    x = "2024 margin minus earlier margin (percentage points)",
+    y = "Number of matched reporting units"
+  ) +
+  theme_minimal()
+```
+
+## How did margins change for individual reporting units?
+
+Each point represents a reporting unit with usable results in both years.
+Points above the dashed line had wider presidential vote margins in 2024.
+
+```{r}
+matched_margins |>
+  drop_na(margin_2000, margin_2024) |>
+  ggplot(aes(x = margin_2000, y = margin_2024)) +
+  geom_point(color = "#39798E", alpha = 0.25, size = 1.2) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed") +
+  coord_equal(xlim = c(0, 100), ylim = c(0, 100)) +
+  labs(
+    title = "Absolute presidential vote margins in 2000 and 2024",
+    x = "2000 absolute margin (percentage points)",
+    y = "2024 absolute margin (percentage points)"
+  ) +
+  theme_minimal()
+```
+
+## Where did the 2024 vote-total check reduce coverage?
+
+Each bar shows the percentage of reporting units with valid IDs that were
+excluded in that state or district. Labels show the number excluded out of
+the number checked. The chart shows areas with at least one exclusion.
+
+```{r}
+coverage_2024 <- source_units |>
+  filter(year == 2024) |>
+  count(state_po, name = "units_checked") |>
+  left_join(
+    units_to_review |>
+      filter(year == 2024) |>
+      count(state_po, name = "units_excluded"),
+    by = "state_po"
+  ) |>
+  mutate(
+    units_excluded = coalesce(units_excluded, 0L),
+    share_excluded = units_excluded / units_checked,
+    count_label = paste(units_excluded, "/", units_checked)
+  ) |>
+  filter(units_excluded > 0)
+
+ggplot(
+  coverage_2024,
+  aes(x = share_excluded, y = reorder(state_po, share_excluded))
+) +
+  geom_col(fill = "#39798E") +
+  geom_text(aes(label = count_label), hjust = -0.15, size = 3.5) +
+  scale_x_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.25))
+  ) +
+  labs(
+    title = "Reporting units excluded by the 2024 vote-total check",
+    x = "Percentage of reporting units excluded",
+    y = NULL
+  ) +
+  theme_minimal()
+```
