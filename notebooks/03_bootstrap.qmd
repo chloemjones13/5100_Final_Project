@@ -15,7 +15,7 @@ The absolute margin is the difference between the Democratic and Republican vote
 library(tidyverse)
 
 elections <- read_csv(
-  "../data/countypres_2000-2024.csv",
+  "data/raw-data/countypres_2000-2024.csv",
   col_types = cols(
     county_fips = col_character(),
     candidatevotes = col_double(),
