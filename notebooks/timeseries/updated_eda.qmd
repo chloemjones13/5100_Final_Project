@@ -1,0 +1,417 @@
+---
+title: "Time Series EDA: Polarization and Economic Uncertainty"
+format:
+  html:
+    code-fold: true
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)   # includes ggplot2, dplyr, lubridate
+library(forecast)
+library(fpp2)
+library(fma)
+library(astsa)
+library(xts)
+library(zoo)
+library(tseries)
+library(TSstudio)
+library(quantmod)
+library(plotly)
+library(tsibble)
+library(here)
+library(patchwork)
+```
+
+```{r}
+
+ts_quarterly <- read_csv(
+  here("data", "processed_timeseries", "ts_quarterly.csv")
+)
+
+party_line_quarterly <- read_csv(
+  here("data", "processed_timeseries", "party_line_quarterly.csv")
+)
+
+ts_objects <- readRDS(
+  here("data", "processed_timeseries", "ts_objects.rds")
+)
+
+party_ts <- ts_objects$party
+epu_ts <- ts_objects$epu
+vix_ts <- ts_objects$vix
+
+```
+
+# EDA
+
+## Time-series visualization
+
+::: {.panel-tabset}
+
+### Party-line Voting
+
+```{r}
+# party-line
+plot_ly(ts_quarterly, x = ~quarter, y = ~party_line_share, type = "scatter", mode = "lines") |>
+    layout(title = "Congressional Party-Line Voting Over Time", xaxis = list(title = "Quarter"), yaxis = list(title = "Share of Party-Line Votes"))
+
+```
+
+#### By Chamber
+
+```{r}
+
+party_line_chambers <- party_line_quarterly |>
+  filter(chamber %in% c("House", "Senate"))
+
+plot_ly(party_line_chambers, x = ~quarter, y = ~party_line_share, color = ~chamber, colors = c("House" = "#3568A8", "Senate" = "#D98245"), type = "scatter", mode = "lines") |>
+    layout(title = "Party-Line Voting: House vs. Senate", xaxis = list(title = "Quarter"), yaxis = list(title = "Share of Party-Line Votes"))
+
+```
+
+### EPU
+
+```{r}
+# epu
+plot_ly(ts_quarterly, x = ~quarter, y = ~epu, type = "scatter", mode = "lines") |>
+    layout(title = "US Economic Policy Uncertainty Over Time", xaxis = list(title = "Quarter"), yaxis = list(title = "EPU Index"))
+
+```
+
+### VIX
+
+```{r}
+# vix
+plot_ly(ts_quarterly, x = ~quarter, y = ~vix, type = "scatter", mode = "lines") |>
+    layout(title = "Market Volatility Over Time", xaxis = list(title = "Quarter"), yaxis = list(title = "VIX Index"))
+```
+
+:::
+
+```{r}
+#| label: summary-stats
+# Basic summary of each series
+ts_quarterly |>
+    select(party_line_share, epu, vix) |>
+    pivot_longer(everything(), names_to = "series") |>
+    group_by(series) |>
+    summarise(
+        n = n(), mean = mean(value), sd = sd(value),
+        min = min(value), median = median(value), max = max(value)
+    )
+```
+
+
+## Lag Plots
+
+::: {.panel-tabset}
+
+### Party-Line Voting
+
+```{r}
+gglagplot(party_ts, lags = 8, do.lines = FALSE) + ggtitle("Lag Plots: Combined Party-Line Voting") + theme_minimal()
+```
+
+### EPU
+
+```{r}
+gglagplot(epu_ts, lags = 8, do.lines = FALSE) + ggtitle("Lag Plots: Economic Policy Uncertainty") + theme_minimal()
+```
+
+### VIX
+
+```{r}
+gglagplot(vix_ts, lags = 8, do.lines = FALSE) + ggtitle("Lag Plots: VIX") + theme_minimal()
+
+```
+
+:::
+
+## ACF and PACF
+
+::: {.panel-tabset}
+
+### ACF
+
+::: {.panel-tabset}
+
+#### Party-Line Voting
+
+```{r}
+ggAcf(party_ts, 40) + ggtitle("ACF: Combined Party-Line Voting")
+```
+
+#### EPU
+
+```{r}
+ggAcf(epu_ts, 40) + ggtitle("ACF: Economic Policy Uncertainty")
+```
+
+#### VIX
+
+```{r}
+ggAcf(vix_ts, 40) + ggtitle("ACF: VIX")
+```
+
+:::
+
+### PACF
+
+::: {.panel-tabset}
+
+#### Party-Line Voting
+
+```{r}
+ggPacf(party_ts, 40) + ggtitle("PACF: Combined Party-Line Voting")
+```
+
+#### EPU
+
+```{r}
+ggPacf(epu_ts, 40) + ggtitle("PACF: Economic Policy Uncertainty")
+```
+
+#### VIX
+
+```{r}
+ggPacf(vix_ts, 40) + ggtitle("PACF: VIx")
+```
+
+:::
+
+:::
+
+## Stationarity Test
+
+```{r}
+tseries::adf.test(party_ts, alternative = "stationary")
+```
+
+```{r}
+tseries::adf.test(epu_ts, alternative = "stationary")
+```
+
+```{r}
+tseries::adf.test(vix_ts, alternative = "stationary")
+```
+
+## Classical Decomposition
+
+::: {.panel-tabset}
+
+### Party-Line Voting
+
+```{r}
+decompose_party <- decompose(party_ts, "additive")
+
+autoplot(decompose_party)
+```
+
+### EPU
+
+```{r}
+decompose_epu <- decompose(epu_ts, "additive")
+
+autoplot(decompose_epu)
+```
+
+### VIX
+
+```{r}
+decompose_vix <- decompose(vix_ts, "additive")
+
+autoplot(decompose_vix)
+```
+
+:::
+
+# Differencing
+
+::: {.panel-tabset}
+
+#### Party-Line Voting Share
+```{r}
+
+diff_party <- diff(party_ts)
+
+# Plot Differenced Original Data
+p1 <- ggplot() +
+  geom_line(aes(x = time(diff_party), y = diff_party), color = "blue") +
+  labs(title = "First-Differenced Party-Line Voting",
+       x = "Time",
+       y = "Differenced Party-Line Voting Share") +
+  theme_minimal()
+
+# Display the Differenced Plot
+p1
+
+```
+
+#### EPU
+```{r}
+
+diff_epu <- diff(epu_ts)
+
+# Plot Differenced Original Data
+p2 <- ggplot() +
+  geom_line(aes(x = time(diff_epu), y = diff_epu), color = "blue") +
+  labs(title = "First-Differenced Economic Policy Uncertainty",
+       x = "Time",
+       y = "Differenced EPU") +
+  theme_minimal()
+
+# Display the Differenced Plot
+p2
+
+```
+
+#### VIX
+```{r}
+
+diff_vix <- diff(vix_ts)
+
+# Plot Differenced Original Data
+p3 <- ggplot() +
+  geom_line(aes(x = time(diff_vix), y = diff_vix), color = "blue") +
+  labs(title = "First-Differenced VIX",
+       x = "Time",
+       y = "Differenced VIX") +
+  theme_minimal()
+
+# Display the Differenced Plot
+p3
+
+```
+
+:::
+
+### Order of Differencing and Order of MA Term (q)
+
+#### Party-Line Voting Share
+```{r}
+###### First and Second Order Differencing ######
+# First-order differencing
+diff_1 <- diff(party_ts)
+
+# Second-order differencing
+diff_2 <- diff(party_ts, differences = 2)
+
+###### Plot ACF for First and Second Order Differenced Series ######
+# ACF plot for first-order differenced series
+acf_plot_1 <- ggAcf(diff_1,50) +
+  ggtitle("ACF of First-Order Differenced Series") +
+  theme_minimal()
+
+# ACF plot for second-order differenced series
+acf_plot_2 <- ggAcf(diff_2,50) +
+  ggtitle("ACF of Second-Order Differenced Series") +
+  theme_minimal()
+
+# Display both ACF plots
+wrap_plots(acf_plot_1, acf_plot_2, ncol = 1)
+
+```
+
+#### EPU
+```{r}
+###### First and Second Order Differencing ######
+# First-order differencing
+diff_3 <- diff(epu_ts)
+
+# Second-order differencing
+diff_4 <- diff(epu_ts, differences = 2)
+
+###### Plot ACF for First and Second Order Differenced Series ######
+# ACF plot for first-order differenced series
+acf_plot_3 <- ggAcf(diff_3,50) +
+  ggtitle("ACF of First-Order Differenced Series") +
+  theme_minimal()
+
+# ACF plot for second-order differenced series
+acf_plot_4 <- ggAcf(diff_4,50) +
+  ggtitle("ACF of Second-Order Differenced Series") +
+  theme_minimal()
+
+# Display both ACF plots
+wrap_plots(acf_plot_3, acf_plot_4, ncol = 1)
+
+```
+
+#### VIX
+```{r}
+###### First and Second Order Differencing ######
+# First-order differencing
+diff_5 <- diff(vix_ts)
+
+# Second-order differencing
+diff_6 <- diff(vix_ts, differences = 2)
+
+###### Plot ACF for First and Second Order Differenced Series ######
+# ACF plot for first-order differenced series
+acf_plot_5 <- ggAcf(diff_5,50) +
+  ggtitle("ACF of First-Order Differenced Series") +
+  theme_minimal()
+
+# ACF plot for second-order differenced series
+acf_plot_6 <- ggAcf(diff_6,50) +
+  ggtitle("ACF of Second-Order Differenced Series") +
+  theme_minimal()
+
+# Display both ACF plots
+wrap_plots(acf_plot_5, acf_plot_6, ncol = 1)
+
+```
+
+### Order of the AR Term (p)
+
+#### Party-Line Voting Share
+
+```{r}
+# Plot the Partial Autocorrelation Function (PACF) for Differenced Data
+p1 <- ggPacf(diff_1,50) +
+  ggtitle("PACF of First Differenced Job Postings") +
+  theme_minimal()
+
+p2 <- ggPacf(diff_2,50) +
+  ggtitle("PACF of Second Differenced Job Postings") +
+  theme_minimal()
+
+wrap_plots(p1, p2, ncol = 1)
+```
+
+#### EPU
+
+```{r}
+# Plot the Partial Autocorrelation Function (PACF) for Differenced Data
+p3 <- ggPacf(diff_3,50) +
+  ggtitle("PACF of First Differenced Job Postings") +
+  theme_minimal()
+
+p4 <- ggPacf(diff_4,50) +
+  ggtitle("PACF of Second Differenced Job Postings") +
+  theme_minimal()
+
+wrap_plots(p3, p4, ncol = 1)
+```
+
+#### VIX
+
+```{r}
+# Plot the Partial Autocorrelation Function (PACF) for Differenced Data
+p5 <- ggPacf(diff_5,50) +
+  ggtitle("PACF of First Differenced Job Postings") +
+  theme_minimal()
+
+p6 <- ggPacf(diff_6,50) +
+  ggtitle("PACF of Second Differenced Job Postings") +
+  theme_minimal()
+
+wrap_plots(p5, p6, ncol = 1)
+```
