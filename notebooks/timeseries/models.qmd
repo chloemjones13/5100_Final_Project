@@ -2,170 +2,572 @@
 title: "Time Series Models: Polarization and Economic Uncertainty"
 format:
   html:
-    code-fold: true
-    toc: true
     embed-resources: true
+    toc: true
+    code-fold: true
 execute:
   warning: false
   message: false
 ---
 
-## Setup
-
 ```{r}
-#| label: setup
+#| include: false
 library(tidyverse)
-library(forecast) # Arima(), auto.arima(), ndiffs(), checkresiduals()
+library(forecast)
+library(astsa)
+library(tseries)
+library(knitr)
 library(kableExtra)
 library(here)
 ```
 
-## Load the saved data
+```{r}
+ts_objects <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+
+party_ts <- ts_objects$party
+log_epu_ts <- log(ts_objects$epu)
+log_vix_ts <- log(ts_objects$vix)
+```
+
+# Step 1: Parameter Tuning
+
+From the EDA, d is fixed for each series. AIC and BIC are only comparable between models with the **same d**, so we search p and q with d held fixed.
+
+::: panel-tabset
+### Party-Line Voting
 
 ```{r}
-#| label: load
-ts_list <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+# Define parameter ranges
+p_range <- 0:2
+d <- 1
+q_range <- 0:2
 
-series_list <- list(
-    "Party-line vote share" = ts_list$party,
-    "EPU"                   = ts_list$epu,
-    "VIX"                   = ts_list$vix
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(p_range) * length(q_range), ncol = 6)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through combinations of ARIMA model parameters
+for (p in p_range) {
+  for (q in q_range) {
+
+    # Fit ARIMA model with specified (p,d,q)
+    model <- Arima(party_ts, order = c(p, d, q), include.drift = TRUE)
+
+    # Store model parameters and AIC/BIC/AICc values in matrix
+    results_matrix[i, ] <- c(p, d, q, model$aic, model$bic, model$aicc)
+
+    # Increment row index
+    i <- i + 1
+  }
+}
+
+# Convert matrix to data frame
+results_party <- as.data.frame(results_matrix)
+colnames(results_party) <- c("p", "d", "q", "AIC", "BIC", "AICc")
+
+# Find the row with the lowest AIC
+highlight_row <- which.min(results_party$AIC)
+
+# Generate kable table with highlighting for the row with the lowest AIC
+knitr::kable(results_party, align = 'c', caption = "Comparison of ARIMA Models: Party-Line Voting") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
+```
+
+### Log EPU
+
+```{r}
+# Define parameter ranges
+p_range <- 0:2
+d <- 1
+q_range <- 0:2
+
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(p_range) * length(q_range), ncol = 6)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through combinations of ARIMA model parameters
+for (p in p_range) {
+  for (q in q_range) {
+
+    # Fit ARIMA model with specified (p,d,q)
+    model <- Arima(log_epu_ts, order = c(p, d, q), include.drift = TRUE)
+
+    # Store model parameters and AIC/BIC/AICc values in matrix
+    results_matrix[i, ] <- c(p, d, q, model$aic, model$bic, model$aicc)
+
+    # Increment row index
+    i <- i + 1
+  }
+}
+
+# Convert matrix to data frame
+results_epu <- as.data.frame(results_matrix)
+colnames(results_epu) <- c("p", "d", "q", "AIC", "BIC", "AICc")
+
+# Find the row with the lowest AIC
+highlight_row <- which.min(results_epu$AIC)
+
+# Generate kable table with highlighting for the row with the lowest AIC
+knitr::kable(results_epu, align = 'c', caption = "Comparison of ARIMA Models: Log EPU") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
+```
+
+### Log VIX
+
+```{r}
+# Define parameter ranges
+p_range <- 1:2
+d <- 0
+q_range <- 0:1
+
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(p_range) * length(q_range), ncol = 6)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through combinations of ARIMA model parameters
+for (p in p_range) {
+  for (q in q_range) {
+
+    # Fit ARIMA model with specified (p,d,q); d = 0, so a mean is included instead of drift
+    model <- Arima(log_vix_ts, order = c(p, d, q), include.mean = TRUE)
+
+    # Store model parameters and AIC/BIC/AICc values in matrix
+    results_matrix[i, ] <- c(p, d, q, model$aic, model$bic, model$aicc)
+
+    # Increment row index
+    i <- i + 1
+  }
+}
+
+# Convert matrix to data frame
+results_vix <- as.data.frame(results_matrix)
+colnames(results_vix) <- c("p", "d", "q", "AIC", "BIC", "AICc")
+
+# Find the row with the lowest AIC
+highlight_row <- which.min(results_vix$AIC)
+
+# Generate kable table with highlighting for the row with the lowest AIC
+knitr::kable(results_vix, align = 'c', caption = "Comparison of ARIMA Models: Log VIX") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Party-line voting:** **ARIMA(0,1,1)** has both the lowest AIC (−280.6) and the lowest BIC (−271.7), matching the single lag-1 ACF spike from the EDA. Adding AR or extra MA terms only makes AIC and BIC worse.
+- **Log EPU:** AIC and BIC disagree. AIC picks **ARIMA(1,1,1)** (−99.2), while BIC picks the simplest model, **ARIMA(0,1,0)** (−85.2), because it penalizes extra parameters more. That fits the EDA, where the differenced log series looked close to white noise. Diagnostics will decide between them.
+- **Log VIX:** AIC picks **ARIMA(2,0,1)** (−66.3), while BIC picks **ARIMA(1,0,0)** (−53.7), matching the single PACF spike from the EDA. Diagnostics will decide between them.
+:::
+
+# Step 2: auto.arima()
+
+::: panel-tabset
+### Party-Line Voting
+
+```{r}
+auto.arima(party_ts)
+```
+
+### Log EPU
+
+```{r}
+auto.arima(log_epu_ts)
+```
+
+### Log VIX
+
+```{r}
+auto.arima(log_vix_ts)
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Party-line voting:** `auto.arima()` also chooses **ARIMA(0,1,1)** (MA1 = −0.75), without drift. Its AIC (−281.6) is slightly lower than our version with drift (−280.6), so the drift term is not needed.
+- **Log EPU:** `auto.arima()` chooses **ARIMA(0,1,0)** without drift, a random walk. This agrees with BIC: the change in log EPU from one quarter to the next is essentially unpredictable.
+- **Log VIX:** `auto.arima()` chooses **ARIMA(1,0,0)** with a mean (AR1 = 0.78), agreeing with BIC and the EDA.
+:::
+
+# Step 3: Model Diagnostics
+
+We check each candidate model's residuals with `sarima()`. A good model leaves residuals that look like **white noise**:
+
+- **Standardized residuals:** they fluctuate around zero with constant variance.
+- **ACF of residuals:** there are no significant spikes.
+- **Q-Q plot and histogram:** the residuals are close to normal.
+- **Ljung-Box p-values:** they are above 0.05, so there is no autocorrelation left.
+- **t-table:** the coefficients are significant (p \< 0.05).
+
+::: panel-tabset
+
+
+### Party-Line Voting
+
+**ARIMA(0,1,1)**
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(0,1,1) model output for diagnostics #####
+model_output <- capture.output(sarima(party_ts, 0, 1, 1))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+```{r}
+# Residual distribution
+fit_party <- Arima(party_ts, order = c(0, 1, 1), include.drift = TRUE)
+gghistogram(residuals(fit_party), add.normal = TRUE) +
+  ggtitle("Residual Distribution: ARIMA(0,1,1)")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residual plot:** fluctuates around zero with fairly constant variance. A few large negative residuals (2013, 2017) mark sudden one-quarter drops in party-line voting.
+- **ACF of residuals:** all spikes are inside the bounds, so no autocorrelation is left.
+- **Q-Q plot and histogram:** residuals are close to normal, with a slightly longer lower tail from those sudden drops.
+- **Ljung-Box:** all p-values are above 0.05 (about 0.35–0.85), so the residuals are consistent with white noise.
+- **Coefficients:** MA1 = −0.76 is highly significant (p \< 0.001). The constant (0.0019, p = 0.29) is not significant, which confirms that the drift term is not needed.
+
+This model fits well.
+:::
+
+### Log EPU
+
+**ARIMA(1,1,1)**
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(1,1,1) model output for diagnostics #####
+model_output <- capture.output(sarima(log_epu_ts, 1, 1, 1))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+```{r}
+# Residual distribution
+fit_epu_111 <- Arima(log_epu_ts, order = c(1, 1, 1), include.drift = TRUE)
+gghistogram(residuals(fit_epu_111), add.normal = TRUE) +
+  ggtitle("Residual Distribution: ARIMA(1,1,1)")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residual plot:** fluctuates around zero, with larger residuals in 2020 and 2025.
+- **ACF of residuals:** all spikes are inside the bounds.
+- **Q-Q plot:** close to normal, with a heavier upper tail from the 2020 and 2025 spikes.
+- **Ljung-Box:** all p-values are above 0.05.
+- **Coefficients:** AR1 = 0.81 and the constant are significant, but **MA1 = −1.0000**, exactly at the invertibility boundary. An MA coefficient of −1 cancels the differencing, so the model is really an AR(1) around a straight-line trend in disguise. The raw-EPU version from earlier had the same problem.
+
+The residuals look fine, but the model is **not valid** because it is non-invertible. Its lower AIC comes from this boundary fit, so we reject it.
+:::
+
+**ARIMA(0,1,0)**
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(0,1,0) model output for diagnostics #####
+model_output <- capture.output(sarima(log_epu_ts, 0, 1, 0))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+```{r}
+# Residual distribution
+fit_epu_010 <- Arima(log_epu_ts, order = c(0, 1, 0), include.drift = TRUE)
+gghistogram(residuals(fit_epu_010), add.normal = TRUE) +
+  ggtitle("Residual Distribution: ARIMA(0,1,0)")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residual plot:** fluctuates around zero, with the largest residuals at COVID-19 (2020) and the 2025 tariffs.
+- **ACF of residuals:** only lag 2 touches the bound (about −0.17); everything else is inside.
+- **Q-Q plot and histogram:** close to normal, with a slightly heavier upper tail.
+- **Ljung-Box:** all p-values are above 0.05 (the lowest, about 0.1, is at lag 2).
+- **Coefficients:** the constant (0.0044, p = 0.76) is not significant, so there is no drift.
+
+This is a **random walk**: quarter-to-quarter changes in log EPU can't be predicted from the series' own past. It is the simplest model, it passes the diagnostics, and it matches BIC and `auto.arima()`.
+:::
+
+### Log VIX
+
+**ARIMA(2,0,1)**
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(2,0,1) model output for diagnostics #####
+model_output <- capture.output(sarima(log_vix_ts, 2, 0, 1))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+```{r}
+# Residual distribution
+fit_vix_201 <- Arima(log_vix_ts, order = c(2, 0, 1), include.mean = TRUE)
+gghistogram(residuals(fit_vix_201), add.normal = TRUE) +
+  ggtitle("Residual Distribution: ARIMA(2,0,1)")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residual plot:** fluctuates around zero, with large spikes in 2008 (about 4.5) and 2020 (about 4).
+- **ACF of residuals:** all spikes are inside the bounds.
+- **Q-Q plot:** a heavy upper tail from the crisis spikes.
+- **Ljung-Box:** all p-values are above 0.05.
+- **Coefficients:** AR1 (−0.10, p = 0.095) is not significant, and **MA1 = 1.0000** is exactly at the invertibility boundary, the same problem as EPU's ARIMA(1,1,1).
+
+The model is non-invertible and has an insignificant term, so we reject it despite its lower AIC.
+:::
+
+**ARIMA(1,0,0)**
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(1,0,0) model output for diagnostics #####
+model_output <- capture.output(sarima(log_vix_ts, 1, 0, 0))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+```{r}
+# Residual distribution
+fit_vix_100 <- Arima(log_vix_ts, order = c(1, 0, 0), include.mean = TRUE)
+gghistogram(residuals(fit_vix_100), add.normal = TRUE) +
+  ggtitle("Residual Distribution: ARIMA(1,0,0)")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residual plot:** fluctuates around zero, but with large positive spikes at the 2008 financial crisis (about 4.8) and COVID-19 (about 3.9).
+- **ACF of residuals:** all spikes are inside the bounds.
+- **Q-Q plot and histogram:** the residuals are **right-skewed** with a heavy upper tail. Market panics push VIX up far more sharply than an AR(1) expects.
+- **Ljung-Box:** all p-values are above 0.05 (the lowest, about 0.15, is at lag 5).
+- **Coefficients:** AR1 = 0.78 and the mean (2.92 on the log scale, about 18.5 on the VIX scale) are both highly significant.
+
+The model captures the autocorrelation, but not the size of crisis spikes. As Lab 12 notes for financial data, an ARCH/GARCH model would be needed to model the changing volatility. We keep this model as the best ARIMA option.
+:::
+:::
+
+## Conclusion
+
+::: {.callout-note title="Best Models"}
+| Series | Best model | Why |
+|------------------------|------------------------|------------------------|
+| Party-line voting | **ARIMA(0,1,1)**, no drift | Lowest AIC and BIC, chosen by `auto.arima()`, clean diagnostics |
+| Log EPU | **ARIMA(0,1,0)**, no drift (random walk) | The AIC pick ARIMA(1,1,1) is non-invertible (MA1 = −1); this model passes all checks |
+| Log VIX | **ARIMA(1,0,0)** with mean | The AIC pick ARIMA(2,0,1) is non-invertible (MA1 = 1); this model passes Ljung-Box, with heavy-tailed residuals |
+
+In both cases where AIC and BIC disagreed, the lower-AIC model turned out to be non-invertible, so the simpler BIC and `auto.arima()` choices are the better models.
+
+**Model equations** (with $w_t$ as white noise):
+
+$$
+\text{Party-line: } (1-B)\,x_t = (1 - 0.76B)\,w_t
+$$
+
+$$
+\text{Log EPU: } (1-B)\,x_t = w_t
+$$
+
+$$
+\text{Log VIX: } (1 - 0.78B)(x_t - 2.92) = w_t
+$$
+:::
+
+# Step 4: Benchmark Methods
+
+We compare the best party-line model, **ARIMA(0,1,1)**, with three simple benchmarks:
+
+- **Mean:** forecasts the historical average.
+- **Naïve:** forecasts the last observed value.
+- **Drift:** extends the line from the first to the last observation.
+
+To measure forecast accuracy fairly, we hold out the **last 12 quarters (2023 Q4–2026 Q3)** as a test set, fit every method on the data before that, and compare their forecasts with what actually happened.
+
+```{r}
+###### Train/Test Split ######
+train <- window(party_ts, end = c(2023, 3))
+test <- window(party_ts, start = c(2023, 4))
+h <- length(test)
+
+###### Fit ARIMA(0,1,1) on the training data ######
+fit_train <- Arima(train, order = c(0, 1, 1))
+
+###### Forecasts ######
+f_arima <- forecast(fit_train, h = h)
+f_mean <- meanf(train, h = h)
+f_naive <- naive(train, h = h)
+f_drift <- rwf(train, drift = TRUE, h = h)
+```
+
+```{r}
+# Plot forecasts using Mean, Naïve, Drift methods, and ARIMA fit
+autoplot(window(party_ts, start = 2010)) +
+  autolayer(f_mean, series = "Mean", PI = FALSE) +
+  autolayer(f_naive, series = "Naïve", PI = FALSE) +
+  autolayer(f_drift, series = "Drift", PI = FALSE) +
+  autolayer(f_arima, series = "ARIMA(0,1,1)", PI = FALSE) +
+  ggtitle("Party-Line Voting: Forecasts vs. Actual (Test Set 2023 Q4–2026 Q3)") +
+  xlab("Year") + ylab("Party-Line Vote Share") +
+  guides(colour = guide_legend(title = "Forecast Methods")) +
+  theme_minimal()
+```
+
+```{r}
+###### Error Measures on the Test Set ######
+test_accuracy <- rbind(
+  accuracy(f_mean, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_naive, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_drift, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_arima, test)["Test set", c("MAE", "RMSE")]
 )
+
+results_df <- data.frame(
+  Method = c("Mean", "Naïve", "Drift", "ARIMA(0,1,1)"),
+  MAE = test_accuracy[, "MAE"],
+  MSE = test_accuracy[, "RMSE"]^2
+)
+
+# Find the row with the lowest MAE
+highlight_row <- which.min(results_df$MAE)
+
+knitr::kable(results_df, align = 'c', digits = 4, row.names = FALSE,
+             caption = "Forecast Accuracy on the Test Set") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 
-## 1. Choose d first
+::: {.callout-note title="Interpretation"}
+:::
 
-AIC/BIC are only comparable between models with the **same d** (differencing changes the data the likelihood is computed on). So d is fixed from the stationarity tests, then p and q are searched.
+# Step 4: Benchmark Methods
 
-From the EDA: party-line share and EPU need one difference (`ndiffs = 1`); VIX is already stationary (`ndiffs = 0`, KPSS p = 0.1). No seasonal differencing for any of them (`nsdiffs = 0`).
+We compare the best party-line model, **ARIMA(0,1,1)**, with three simple benchmarks:
 
-```{r}
-#| label: choose-d
-d_by_series <- map_int(series_list, ndiffs)
-d_by_series
-```
+- **Mean:** forecasts the historical average.
+- **Naïve:** forecasts the last observed value.
+- **Drift:** extends the line from the first to the last observation.
 
-## 2. Grid-search functions
-
-```{r}
-#| label: fn-fit-one
-# Fit one ARIMA(p, d, q) and return its information criteria as a one-row tibble.
-# Returns NULL if the fit fails or doesn't converge.
-fit_one_arima <- function(x, p, d, q, constant) {
-    model <- tryCatch(
-        Arima(x, order = c(p, d, q), include.constant = constant, method = "ML"),
-        error = function(e) NULL
-    )
-    if (is.null(model) || model$code != 0) {
-        return(NULL)
-    }
-    tibble(
-        p = p, d = d, q = q, constant = constant,
-        AIC = model$aic, AICc = model$aicc, BIC = model$bic
-    )
-}
-```
+To measure forecast accuracy fairly, we hold out the **last 12 quarters (2023 Q4–2026 Q3)** as a test set, fit every method on the data before that, and compare their forecasts with what actually happened.
 
 ```{r}
-#| label: fn-grid
-# Fit every ARIMA(p, d, q) for p in 0:p_max, q in 0:q_max, with and without a
-# constant (the mean when d = 0, the drift when d = 1). d is held fixed.
-arima_grid_search <- function(x, d, p_max = 4, q_max = 4) {
-    constants <- if (d <= 1) c(FALSE, TRUE) else FALSE
-    expand_grid(p = 0:p_max, q = 0:q_max, constant = constants) |>
-        pmap(\(p, q, constant) fit_one_arima(x, p, d, q, constant)) |>
-        list_rbind() |>
-        arrange(AICc)
-}
+###### Train/Test Split ######
+train <- window(party_ts, end = c(2023, 3))
+test <- window(party_ts, start = c(2023, 4))
+h <- length(test)
+
+###### Fit ARIMA(0,1,1) on the training data ######
+fit_train <- Arima(train, order = c(0, 1, 1))
+
+###### Forecasts ######
+f_arima <- forecast(fit_train, h = h)
+f_mean <- meanf(train, h = h)
+f_naive <- naive(train, h = h)
+f_drift <- rwf(train, drift = TRUE, h = h)
 ```
 
 ```{r}
-#| label: fn-best
-# One row per criterion: which order wins under AIC, AICc and BIC.
-best_by_criterion <- function(grid) {
-    map(c("AIC", "AICc", "BIC"), \(crit) {
-        grid |>
-            slice_min(.data[[crit]], n = 1, with_ties = FALSE) |>
-            mutate(criterion = crit, .before = 1)
-    }) |> list_rbind()
-}
+# Plot forecasts using Mean, Naïve, Drift methods, and ARIMA fit
+autoplot(window(party_ts, start = 2010)) +
+  autolayer(f_mean, series = "Mean", PI = FALSE) +
+  autolayer(f_naive, series = "Naïve", PI = FALSE) +
+  autolayer(f_drift, series = "Drift", PI = FALSE) +
+  autolayer(f_arima, series = "ARIMA(0,1,1)", PI = FALSE) +
+  ggtitle("Party-Line Voting: Forecasts vs. Actual (Test Set 2023 Q4–2026 Q3)") +
+  xlab("Year") + ylab("Party-Line Vote Share") +
+  guides(colour = guide_legend(title = "Forecast Methods")) +
+  theme_minimal()
 ```
 
 ```{r}
-#| label: fn-table
-# Top-n models from the grid, best AICc highlighted.
-show_grid <- function(grid, name, n = 10) {
-    grid |>
-        slice_head(n = n) |>
-        mutate(across(c(AIC, AICc, BIC), \(v) round(v, 2))) |>
-        kbl(align = "c", caption = paste("Top", n, "ARIMA models by AICc:", name)) |>
-        kable_styling(full_width = FALSE, position = "center") |>
-        row_spec(1, bold = TRUE, background = "#FFFF99")
-}
+###### Error Measures on the Test Set ######
+test_accuracy <- rbind(
+  accuracy(f_mean, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_naive, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_drift, test)["Test set", c("MAE", "RMSE")],
+  accuracy(f_arima, test)["Test set", c("MAE", "RMSE")]
+)
+
+results_df <- data.frame(
+  Method = c("Mean", "Naïve", "Drift", "ARIMA(0,1,1)"),
+  MAE = test_accuracy[, "MAE"],
+  MSE = test_accuracy[, "RMSE"]^2
+)
+
+# Find the row with the lowest MAE
+highlight_row <- which.min(results_df$MAE)
+
+knitr::kable(results_df, align = 'c', digits = 4, row.names = FALSE,
+             caption = "Forecast Accuracy on the Test Set") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 
-## 3. Run the search
+::: {.callout-note title="Interpretation"}
+:::
+
+# Step 5: Final Forecast
+
+We refit ARIMA(0,1,1) on the **full series** and forecast the next 8 quarters (2026 Q4–2028 Q3). The model has no drift, because the constant was not significant in the diagnostics.
 
 ```{r}
-#| label: run-grid
-grids <- imap(series_list, \(x, name) arima_grid_search(x, d = d_by_series[[name]]))
-```
+# Fit ARIMA(0,1,1) model on all data
+fit_final <- Arima(party_ts, order = c(0, 1, 1))
 
-```{r}
-#| label: grid-tables
-#| results: asis
-iwalk(grids, \(g, name) print(show_grid(g, name)))
-```
-
-```{r}
-#| label: best-orders
-best_orders <- imap(grids, \(g, name) best_by_criterion(g) |> mutate(series = name, .before = 1)) |>
-    list_rbind()
-best_orders
-```
-
-## 4. Compare with auto.arima
-
-`auto.arima()` with `stepwise = FALSE, approximation = FALSE` searches the full space instead of taking shortcuts, so it should agree with the grid (or come close).
-
-```{r}
-#| label: fn-auto
-auto_order <- function(x, d) {
-    fit <- auto.arima(x, d = d, seasonal = FALSE, stepwise = FALSE, approximation = FALSE)
-    tibble(
-        p = arimaorder(fit)[["p"]], d = arimaorder(fit)[["d"]], q = arimaorder(fit)[["q"]],
-        AICc = fit$aicc, BIC = fit$bic
-    )
-}
+# Display model summary
+summary(fit_final)
 ```
 
 ```{r}
-#| label: auto
-imap(series_list, \(x, name) auto_order(x, d_by_series[[name]]) |> mutate(series = name, .before = 1)) |>
-    list_rbind()
+# Forecast the next 8 quarters
+forecast_result <- forecast(fit_final, h = 8)
+
+forecast_result
+
+# Plot the forecast
+autoplot(forecast_result) +
+  labs(title = "ARIMA(0,1,1) Forecast: Party-Line Voting, 2026 Q4 to 2028 Q3",
+       x = "Year",
+       y = "Party-Line Vote Share") +
+  theme_minimal()
 ```
 
-## 5. Fit the chosen models and check residuals
-
-Default pick is the best AICc model. If BIC picks a smaller model with nearly the same AICc (within ~2), prefer the smaller one.
-
-```{r}
-#| label: fn-refit
-# Refit the winning row of a grid as a full Arima object.
-refit_best <- function(x, grid) {
-    best <- slice_head(grid, n = 1)
-    Arima(x, order = c(best$p, best$d, best$q), include.constant = best$constant, method = "ML")
-}
-```
-
-```{r}
-#| label: final-models
-final_models <- map2(series_list, grids, refit_best)
-final_models
-```
-
-```{r}
-#| label: residuals
-# Ljung-Box p > 0.05 means no leftover autocorrelation (what we want).
-iwalk(final_models, \(m, name) checkresiduals(m, main = name))
-```
+::: {.callout-note title="Interpretation"}
+:::
