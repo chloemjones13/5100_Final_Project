@@ -74,7 +74,7 @@ t.test(pol118, pol97, alt="greater")
 
 ```
 
-CONCLUSION/INTERPRETATION
+## CONCLUSION
 
 We are comparing the absolute mean DW-NOMINATE score of the 97th congress and the 118th congress. 
 

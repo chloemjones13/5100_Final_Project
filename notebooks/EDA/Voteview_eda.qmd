@@ -1,0 +1,252 @@
+---
+title: "Two-Sample T-Test"
+format:
+  html:
+    code-fold: true
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+# Exploring Political Polarization
+
+## Research Question: 
+
+Are members' absolute DW-NOMINATE score (ideological extremity) higher in the 118th Congress (2023-2025) than the 97th (1981-1983), counting each member once?
+
+## EDA:
+
+### Import Data
+```{r}
+# setup and imports
+
+library(tidyverse)
+library(ggplot2)
+library(knitr)
+library(dplyr)
+
+df <- read.csv("../../data/raw-data/HSall_members.csv")
+
+df <- df |>
+    select(congress, chamber, state_abbrev, party_code, bioname, nominate_dim1, nominate_dim2)
+
+df <- df |>
+    mutate(party = case_when(party_code == 100 ~ "Democrat", party_code == 200 ~ "Republican", TRUE ~ "Other"))
+
+df <- df |>
+    filter(congress >= 97)
+
+df <- df |>
+    filter(chamber %in% c("House", "Senate"))
+
+```
+
+### Descriptive Statistics:
+
+```{r}
+
+df1 <- df |>
+    filter(congress %in% c(97, 118))
+
+count(df1, congress) |>
+    kable(caption = "Members by Congress")
+
+count(df1, congress, chamber) |>
+    kable(caption = "Members by Congress and Chamber")
+
+count(df1, congress, party) |>
+    kable(caption = "Members by Congress and Party")
+
+df |>
+  summarize(
+    across(
+      c(nominate_dim1, nominate_dim2),
+      list(
+        Mean = ~ mean(.x, na.rm = TRUE),
+        SD = ~ sd(.x, na.rm = TRUE),
+        Median = ~ median(.x, na.rm = TRUE),
+        Min = ~ min(.x, na.rm = TRUE),
+        Max = ~ max(.x, na.rm = TRUE)
+      )
+    )
+  ) |>
+  pivot_longer(
+    everything(),
+    names_to = c("Variable", "Statistic"),
+    names_sep = "_(?=[^_]+$)",
+    values_to = "Value"
+  ) |>
+  pivot_wider(
+    names_from = Statistic,
+    values_from = Value
+  ) |>
+  kable(
+    caption = "Descriptive Statistics (97th–118th Congress)",
+    digits = 3
+  )
+
+```
+
+### Visualization:
+
+```{r}
+
+# restrict for visualization
+df <- df |>
+    mutate(abs_dim1 = abs(nominate_dim1))
+
+df1 <- df1 |>
+    mutate(abs_dim1 = abs(nominate_dim1))
+
+# path to save folders
+
+dir.create("notebooks/EDA/voteview_eda_figures", showWarnings = FALSE)
+
+```
+
+#### Distribution of ideological extremity
+
+```{r}
+
+p1 <- df |>
+  group_by(congress) |>
+  summarize(mean_extremity = mean(abs_dim1, na.rm = TRUE)) |>
+  ggplot(aes(x = congress, y = mean_extremity)) +
+  geom_line(group = 1) +
+  geom_point() +
+  labs(
+    title = "Average Ideological Extremity Over Time",
+    x = "Congress",
+    y = "Average Absolute DW-NOMINATE"
+  ) +
+  theme_minimal()
+
+p1
+
+ggsave("notebooks/EDA/voteview_eda_figures/p1.png", plot = p1)
+
+```
+
+```{r}
+
+p2 <- ggplot(df1, aes(x = abs_dim1, fill = factor(congress))) +
+  geom_density(alpha = 0.4) +
+  labs(
+    title = "Distribution of Ideological Extremity",
+    x = "Absolute DW-NOMINATE Score",
+    y = "Density",
+    fill = "Congress"
+  ) +
+  theme_minimal()
+
+p2
+
+ggsave("notebooks/EDA/voteview_eda_figures/p2.png", plot = p2)
+
+```
+
+#### Ideological extremity by Congress
+
+```{r}
+
+p3 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = factor(congress))) +
+  geom_boxplot() +
+  labs(
+    title = "Ideological Extremity Across Congresses",
+    x = "Congress",
+    y = "Absolute DW-NOMINATE Score",
+    fill = "Congress"
+  ) +
+  theme_minimal()
+
+p3
+
+ggsave("notebooks/EDA/voteview_eda_figures/p3.png", plot = p3)
+
+```
+
+#### Ideological extremity by political party
+
+```{r}
+
+p4 <- df |>
+  group_by(congress, party) |>
+  summarize(mean_extremity = mean(abs_dim1, na.rm = TRUE)) |>
+  ggplot(aes(x = congress, y = mean_extremity, color = party, group = party)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Ideological Extremity by Party Over Time",
+    x = "Congress",
+    y = "Average Absolute DW-NOMINATE",
+    color = "Party"
+  ) +
+  theme_minimal()
+
+p4
+
+ggsave("notebooks/EDA/voteview_eda_figures/p4.png", plot = p4)
+
+```
+
+```{r}
+
+p5 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = party)) +
+  geom_boxplot() +
+  labs(
+    title = "Ideological Extremity by Political Party",
+    x = "Congress",
+    y = "Absolute DW-NOMINATE Score",
+    fill = "Party"
+  ) +
+  theme_minimal()
+
+p5
+
+ggsave("notebooks/EDA/voteview_eda_figures/p5.png", plot = p5)
+
+```
+
+#### Ideological extremity by chamber
+
+```{r}
+
+p6 <- df |>
+  group_by(congress, chamber) |>
+  summarize(mean_extremity = mean(abs_dim1, na.rm = TRUE)) |>
+  ggplot(aes(x = congress, y = mean_extremity, color = chamber, group = chamber)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Ideological Extremity by Congressional Chamber",
+    x = "Congress",
+    y = "Average Absolute DW-NOMINATE",
+    color = "Chamber"
+  ) +
+  theme_minimal()
+
+p6
+
+ggsave("notebooks/EDA/voteview_eda_figures/p6.png", plot = p6)
+
+```
+
+```{r}
+
+p7 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = factor(congress))) +
+  geom_boxplot() +
+  facet_wrap(~ chamber) +
+  labs(
+    title = "Ideological Extremity by Congressional Chamber",
+    x = "Congress",
+    y = "Absolute DW-NOMINATE Score",
+    fill = "Congress"
+  ) +
+  theme_minimal()
+
+p7
+
+ggsave("notebooks/EDA/voteview_eda_figures/p7.png", plot = p7)
+
+```

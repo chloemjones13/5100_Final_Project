@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.10.18">
+<meta name="generator" content="quarto-1.9.38">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -12,13 +12,10 @@
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
 */
+code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: 1.5em;}
-div.column{flex: auto;}
-@media screen {
-div.columns{gap: min(4vw, 1.5em);}
-div.column{overflow-x: auto;}
-}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -71,10 +68,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="data_collection_files/libs/quarto-html/tippy.umd.min.js"></script>
 <script src="data_collection_files/libs/quarto-html/anchor.min.js"></script>
 <link href="data_collection_files/libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="data_collection_files/libs/quarto-html/quarto-syntax-highlighting-64a204ab8560d761af7679ceaba22944.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<link href="data_collection_files/libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="data_collection_files/libs/bootstrap/bootstrap.min.js"></script>
 <link href="data_collection_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="data_collection_files/libs/bootstrap/bootstrap-917079515d91bccb85b543faf8aa8bb6.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="data_collection_files/libs/bootstrap/bootstrap-138a6193a3bd40baf1e627da441a4734.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
 
 </head>
@@ -311,29 +308,78 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>first_quarter <span class="ot">&lt;-</span> <span class="fu">min</span>(ts_data<span class="sc">$</span>quarter)</span>
 <span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>party_ts <span class="ot">&lt;-</span> <span class="fu">to_ts</span>(ts_data<span class="sc">$</span>party_line_share, first_quarter)</span>
 <span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>epu_ts <span class="ot">&lt;-</span> <span class="fu">to_ts</span>(ts_data<span class="sc">$</span>USEPUINDXM, first_quarter)</span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>vix_ts <span class="ot">&lt;-</span> <span class="fu">to_ts</span>(ts_data<span class="sc">$</span>VIXCLS, first_quarter)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>vix_ts <span class="ot">&lt;-</span> <span class="fu">to_ts</span>(ts_data<span class="sc">$</span>VIXCLS, first_quarter)</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="fu">str</span>(party_ts)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
+<div class="cell-output cell-output-stdout">
+<pre><code> Time-Series [1:147] from 1990 to 2026: 0.451 0.529 0.566 0.517 0.396 ...</code></pre>
+</div>
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>party_ts</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output cell-output-stdout">
+<pre><code>          Qtr1      Qtr2      Qtr3      Qtr4
+1990 0.4509804 0.5294118 0.5659722 0.5169082
+1991 0.3960396 0.5652174 0.5352941 0.5575221
+1992 0.5609756 0.6454183 0.6045752 0.5344828
+1993 0.7638889 0.6903915 0.5992509 0.6171171
+1994 0.5786517 0.6298701 0.5464684 0.5076923
+1995 0.7474747 0.7146893 0.6941748 0.7038217
+1996 0.6886228 0.6204620 0.5071429 0.6666667
+1997 0.5096154 0.5771812 0.4207317 0.5408163
+1998 0.5111111 0.5466238 0.6112957 0.5106383
+1999 0.5414013 0.5221843 0.5949367 0.4490741
+2000 0.4482759 0.5355330 0.4018265 0.2898551
+2001 0.5036496 0.6013746 0.4372093 0.3140496
+2002 0.4890511 0.4084967 0.4572864 0.4367816
+2003 0.5414634 0.5953608 0.6033333 0.5500000
+2004 0.4457831 0.5162338 0.5172414 0.3797468
+2005 0.6941176 0.5638889 0.4570136 0.4804270
+2006 0.5705521 0.5718016 0.5541126 0.3571429
+2007 0.5355030 0.6767068 0.6221198 0.6028986
+2008 0.5474138 0.5390428 0.4960317 0.5238095
+2009 0.6344828 0.5743073 0.5830986 0.5044510
+2010 0.5249169 0.4730159 0.5803109 0.5333333
+2011 0.7109375 0.7256637 0.7064846 0.6944444
+2012 0.6777251 0.7481481 0.7500000 0.4455446
+2013 0.6612903 0.6275862 0.7201646 0.7592593
+2014 0.6791667 0.7272727 0.6766169 0.7241379
+2015 0.7725632 0.7416413 0.7566138 0.6721992
+2016 0.7126437 0.6784452 0.7169811 0.4237288
+2017 0.8279221 0.5789474 0.7729084 0.7208481
+2018 0.5789474 0.6183206 0.5722543 0.4042553
+2019 0.6595745 0.6153846 0.7028112 0.5538462
+2020 0.6408840 0.6666667 0.6400000 0.7633588
+2021 0.7698745 0.7281106 0.7558140 0.6235741
+2022 0.7300885 0.5732484 0.7326389 0.6028369
+2023 0.8098859 0.8274112 0.6688963 0.7781350
+2024 0.6774194 0.6352201 0.7919075 0.7191781
+2025 0.8041667 0.8787879 0.8417266 0.8921569
+2026 0.8176796 0.7983539 0.6965517          </code></pre>
+</div>
 </div>
 <div class="cell">
 <details class="code-fold">
 <summary>Code</summary>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Write one data frame to data/&lt;name&gt;.csv</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>save_csv <span class="ot">&lt;-</span> <span class="cf">function</span>(df, name) {</span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="fu">write_csv</span>(df, <span class="fu">file.path</span>(DATA_DIR, <span class="fu">paste0</span>(name, <span class="st">".csv"</span>)))</span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(flagged, <span class="st">"rollcalls_flagged"</span>) <span class="co"># every roll call, party-line TRUE/FALSE</span></span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(pl_combined, <span class="st">"party_line_quarterly"</span>) <span class="co"># House + Senate combined</span></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(pl_by_chamber, <span class="st">"party_line_by_chamber"</span>) <span class="co"># House and Senate separately</span></span>
-<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(epu, <span class="st">"epu_quarterly"</span>)</span>
-<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(vix, <span class="st">"vix_quarterly"</span>)</span>
-<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(ts_data, <span class="st">"ts_quarterly"</span>) <span class="co"># merged table</span></span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a><span class="co"># ts objects, so the modeling file can load them directly</span></span>
-<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(</span>
-<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>    <span class="fu">list</span>(<span class="at">party =</span> party_ts, <span class="at">epu =</span> epu_ts, <span class="at">vix =</span> vix_ts),</span>
-<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>    <span class="fu">file.path</span>(DATA_DIR, <span class="st">"ts_objects.rds"</span>)</span>
-<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Write one data frame to data/&lt;name&gt;.csv</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>save_csv <span class="ot">&lt;-</span> <span class="cf">function</span>(df, name) {</span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="fu">write_csv</span>(df, <span class="fu">file.path</span>(DATA_DIR, <span class="fu">paste0</span>(name, <span class="st">".csv"</span>)))</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(flagged, <span class="st">"rollcalls_flagged"</span>) <span class="co"># every roll call, party-line TRUE/FALSE</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(pl_combined, <span class="st">"party_line_quarterly"</span>) <span class="co"># House + Senate combined</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(pl_by_chamber, <span class="st">"party_line_by_chamber"</span>) <span class="co"># House and Senate separately</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(epu, <span class="st">"epu_quarterly"</span>)</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(vix, <span class="st">"vix_quarterly"</span>)</span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a><span class="fu">save_csv</span>(ts_data, <span class="st">"ts_quarterly"</span>) <span class="co"># merged table</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a><span class="co"># ts objects, so the modeling file can load them directly</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a><span class="fu">saveRDS</span>(</span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    <span class="fu">list</span>(<span class="at">party =</span> party_ts, <span class="at">epu =</span> epu_ts, <span class="at">vix =</span> vix_ts),</span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>    <span class="fu">file.path</span>(DATA_DIR, <span class="st">"ts_objects.rds"</span>)</span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 </div>
 </section>
