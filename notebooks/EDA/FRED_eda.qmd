@@ -33,6 +33,10 @@ fred <- read_csv(here("data", "processed_timeseries", "ts_quarterly.csv"), show_
 fred_long <- fred |>
   pivot_longer(c(epu, vix), names_to = "series", values_to = "value") |>
   mutate(series = toupper(series))
+
+# Folder for saved figures
+FIG_DIR <- here("notebooks", "EDA", "FRED_eda_figures")
+dir.create(FIG_DIR, recursive = TRUE, showWarnings = FALSE)
 ```
 
 ## Data Overview
@@ -104,11 +108,15 @@ fred_long |>
 ## Distributions
 
 ```{r}
-ggplot(fred_long, aes(x = value)) +
+p_hist <- ggplot(fred_long, aes(x = value)) +
   geom_histogram(bins = 30, fill = "steelblue", alpha = 0.7) +
   facet_wrap(~ series, scales = "free") +
   labs(title = "Distribution of Quarterly EPU and VIX", x = "Index Value", y = "Count") +
   theme_minimal()
+
+p_hist
+
+ggsave(file.path(FIG_DIR, "fred_distributions.png"), plot = p_hist, width = 8, height = 4)
 ```
 
 ::: {.callout-note title="Interpretation"}
@@ -118,11 +126,15 @@ Both distributions are **right-skewed**: most quarters are calm, and a few crisi
 ## Over Time
 
 ```{r}
-ggplot(fred_long, aes(x = quarter, y = value)) +
+p_time <- ggplot(fred_long, aes(x = quarter, y = value)) +
   geom_line(color = "steelblue") +
   facet_wrap(~ series, ncol = 1, scales = "free_y") +
   labs(title = "EPU and VIX Over Time", x = "Quarter", y = "Index Value") +
   theme_minimal()
+
+p_time
+
+ggsave(file.path(FIG_DIR, "fred_over_time.png"), plot = p_time, width = 8, height = 6)
 ```
 
 ::: {.callout-note title="Interpretation"}
