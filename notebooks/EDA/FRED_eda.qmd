@@ -1,0 +1,131 @@
+---
+title: "FRED EDA: Economic Uncertainty (EPU and VIX)"
+format:
+  html:
+    code-fold: true
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+# Economic Uncertainty
+
+Two FRED series measure economic uncertainty:
+
+- **EPU** (USEPUINDXM): the Economic Policy Uncertainty Index (Baker, Bloom & Davis), based on newspaper coverage of policy uncertainty. Monthly.
+- **VIX** (VIXCLS): the CBOE Volatility Index, the stock market's expected volatility. Daily.
+
+Both are averaged to quarters (1990 Q1–2026 Q3) to match the party-line voting series. The full time-series EDA (decomposition, ACF, stationarity tests) is in `notebooks/timeseries/eda.qmd`.
+
+## Import Data
+
+```{r}
+library(tidyverse)
+library(knitr)
+library(here)
+
+fred <- read_csv(here("data", "processed_timeseries", "ts_quarterly.csv"), show_col_types = FALSE) |>
+  select(quarter, epu, vix)
+
+# Long format: one row per quarter per series, for plotting
+fred_long <- fred |>
+  pivot_longer(c(epu, vix), names_to = "series", values_to = "value") |>
+  mutate(series = toupper(series))
+```
+
+## Data Overview
+
+How many raw observations each series has before it is averaged to quarters, and the time it covers.
+
+```{r}
+START_DATE <- as.Date("1990-01-01")
+END_DATE <- as.Date("2026-09-30") # last complete quarter (2026 Q3), same as data_collection.qmd
+
+# Raw FRED download for one series, limited to the analysis window. FRED marks missing values with "."
+read_fred_raw <- function(symbol) {
+  read_csv(here("data", "raw_timeseries", paste0("fred_", symbol, "_raw.csv")),
+           na = c("", "."), show_col_types = FALSE) |>
+    rename(date = 1, value = 2) |>
+    filter(date >= START_DATE, date <= END_DATE, !is.na(value))
+}
+
+# One row per series: frequency, time covered, raw observations, quarters after averaging
+overview_row <- function(symbol, label, frequency) {
+  raw <- read_fred_raw(symbol)
+  tibble(
+    Series = label,
+    `FRED ID` = symbol,
+    `Raw frequency` = frequency,
+    `First observation` = min(raw$date),
+    `Last observation` = max(raw$date),
+    `Raw observations` = nrow(raw),
+    Quarters = n_distinct(floor_date(raw$date, "quarter"))
+  )
+}
+
+bind_rows(
+  overview_row("USEPUINDXM", "EPU", "Monthly"),
+  overview_row("VIXCLS", "VIX", "Daily (trading days)")
+) |>
+  kable(caption = "FRED Data Overview, 1990 Q1–2026 Q3")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Time covered:** 1990 Q1 to 2026 Q3 for both series, the same window as the party-line voting series.
+- **EPU** has 441 monthly values; **VIX** has about 9,200 daily closes (exact count in the table). Days the market was closed are dropped.
+- Both are averaged to **147 quarters**, so every quarter has all three months of data.
+:::
+
+## Descriptive Statistics
+
+```{r}
+fred_long |>
+  group_by(Series = series) |>
+  summarize(
+    Quarters = n(),
+    Mean = mean(value),
+    SD = sd(value),
+    Median = median(value),
+    Min = min(value),
+    Max = max(value)
+  ) |>
+  kable(caption = "Quarterly EPU and VIX, 1990 Q1–2026 Q3", digits = 1)
+```
+
+::: {.callout-note title="Interpretation"}
+- **Both series have 147 quarters** with no missing values.
+- **EPU** averages 122, with a low of 63 (2006 Q4) and a high of 359 (2025 Q2, the tariff announcements).
+- **VIX** averages 19.4, with a low of 10.3 (2017 Q4) and a high of 58.6 (2008 Q4, the financial crisis).
+- For both, the **mean is above the median**, so a few very high quarters pull the average up.
+:::
+
+## Distributions
+
+```{r}
+ggplot(fred_long, aes(x = value)) +
+  geom_histogram(bins = 30, fill = "steelblue", alpha = 0.7) +
+  facet_wrap(~ series, scales = "free") +
+  labs(title = "Distribution of Quarterly EPU and VIX", x = "Index Value", y = "Count") +
+  theme_minimal()
+```
+
+::: {.callout-note title="Interpretation"}
+Both distributions are **right-skewed**: most quarters are calm, and a few crisis quarters are far above the rest. This is why both series are log-transformed in the time-series analysis.
+:::
+
+## Over Time
+
+```{r}
+ggplot(fred_long, aes(x = quarter, y = value)) +
+  geom_line(color = "steelblue") +
+  facet_wrap(~ series, ncol = 1, scales = "free_y") +
+  labs(title = "EPU and VIX Over Time", x = "Quarter", y = "Index Value") +
+  theme_minimal()
+```
+
+::: {.callout-note title="Interpretation"}
+- **EPU** rises over time, with its biggest spikes at COVID-19 (2020) and the 2025 tariffs.
+- **VIX** has no long-run trend. It spikes during financial crises (2008, 2020) and then returns to its usual level.
+:::
