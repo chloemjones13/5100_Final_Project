@@ -13,11 +13,19 @@ execute:
 
 ## Research Question: 
 
-Are members' absolute DW-NOMINATE score (ideological extremity) higher in the 118th Congress (2023-2025) than the 97th (1981-1983), counting each member once?
+Has ideological extremity among members of the US Congress increased between the 97th Congress (1981 - 1983) and the 118th Congress (2023-2025)?
+
+To examine this question, we use DW-NOMINATE scores from Voteview. DW-NOMINATE scores estimate legislator's ideological positions based on their congressional voting records. As the scores are on a scale of -1 to 1, we use the absolute value of the first DW-NOMINATE dimension to measure ideological extremity. The first dimension is particularly important because it primarily caputes the liberal-conservative ideological spectrum. Further, the absolute value allows us to examine how far members are positioned from the ideological center, regardless of whether they are liberal or conservative. 
+
+Our analysis counts each member once within each Congress. 
 
 ## EDA:
 
 ### Import Data
+
+We use the Voteview historical congressional membership dataset, which contains information on legislators across all Congresses, including their party affiliation, chamber, and DW-NOMINATE scores. The dataset is restricted to Congresses beginning with the 97th Congress and includes both chambers. 
+
+
 ```{r}
 # setup and imports
 
@@ -25,6 +33,7 @@ library(tidyverse)
 library(ggplot2)
 library(knitr)
 library(dplyr)
+library(here)
 
 df <- read.csv("../../data/raw-data/HSall_members.csv")
 
@@ -43,6 +52,10 @@ df <- df |>
 ```
 
 ### Descriptive Statistics:
+
+We first examine the composition of the congressional samples to understand how the number of legislators, party representation, and chamber membership differ between the 97th and 118th Congresses. It is important to remeber that the total number of members might change between these Congresses because of replacement of members due to various circumstances during the two-year session. 
+
+We also calculate the descriptive statistics for both DW-NOMINATE dimensions, including mean, standard deviation, median, minimum, and maximum. These measures provide an overview of the distributions of legislator's ideological positions and help identify differences in the range and variability of scores over time. 
 
 ```{r}
 
@@ -90,6 +103,11 @@ df |>
 
 ### Visualization:
 
+To further investigate the changes in congressional ideology, we visualize absolute DW-NOMINATE scores across Congresses from the 97th through the 118th. 
+
+We use several visualizations to examine different aspects of polarization, including changes over time, differences in score distributions, and variation across political parties and congressional chambers. These comparisons help determine whether observed changes in ideological extremity are consistent acorss different groups of legislators. 
+
+
 ```{r}
 
 # restrict for visualization
@@ -106,6 +124,8 @@ dir.create("notebooks/EDA/voteview_eda_figures", showWarnings = FALSE)
 ```
 
 #### Distribution of ideological extremity
+
+The line graph displays the average absolute first-dimension DW-NOMINATE score for each Congress from the 97th through the 118th. The trend provides an initial indication of how ideological extremity has changed. The upward trend illustrates that there has been a relatively stable increase in ideological extremity since the 1980s. 
 
 ```{r}
 
@@ -124,9 +144,11 @@ p1 <- df |>
 
 p1
 
-ggsave("notebooks/EDA/voteview_eda_figures/p1.png", plot = p1)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p1.png"), plot = p1)
 
 ```
+
+The desnity plot compares the distribution of absolute DW-NOMINATE scores between the 97th and 118th Congresses. Unlike the previous visualization, which focuses on average scores, this graph illustrates how ideological extremity is distributed across legislators. As we can see, the 118th Congress distribution is shifted to the right, with a higher peak than the 97th Congress. This suggest greater ideological extremity among legislators in the 1118th Congress. However, the distributions overlap considerably, indicating that this increase is not consistent across all legislators. 
 
 ```{r}
 
@@ -142,11 +164,13 @@ p2 <- ggplot(df1, aes(x = abs_dim1, fill = factor(congress))) +
 
 p2
 
-ggsave("notebooks/EDA/voteview_eda_figures/p2.png", plot = p2)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p2.png"), plot = p2)
 
 ```
 
 #### Ideological extremity by Congress
+
+This boxplot compares the distribution of absolute DW-NOMINATE scores between the 97th and 118th Congresses. The boxplot shows that the interquartile range and median has increased in the 118th Congress, indicating that the legislators are further form the ideological center now. However, both the 97th and 118th Congress have large volatility with significant outliers. 
 
 ```{r}
 
@@ -162,11 +186,13 @@ p3 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = factor(congress
 
 p3
 
-ggsave("notebooks/EDA/voteview_eda_figures/p3.png", plot = p3)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p3.png"), plot = p3)
 
 ```
 
 #### Ideological extremity by political party
+
+This line graph separates ideological extremity by political party across Congresses. Examing Democrats and Republicans independently allows us to determine whether changes in ideological extremity have occurred similarly across both parties or whether oen party has experienced a more pronounced shift. While the average absolute DW-NOMINATE has increased for both Democrats and Republicans, the trend for members in the Republican Party indicate that Republican members have experiened a greater change in ideological extremity than Democrats.
 
 ```{r}
 
@@ -182,13 +208,22 @@ p4 <- df |>
     y = "Average Absolute DW-NOMINATE",
     color = "Party"
   ) +
+  scale_color_manual(
+    values = c(
+      "Democrat" = "#2166AC",
+      "Republican" = "#B2182B",
+      "Other" = "#18b24b"
+    )
+  ) +
   theme_minimal()
 
 p4
 
-ggsave("notebooks/EDA/voteview_eda_figures/p4.png", plot = p4)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p4.png"), plot = p4)
 
 ```
+
+This boxplot compares the distributuons of asbolute DW-NOMINATE scores acorss Democrats and Republicans in the 97th and 118th Congresses. In the 97th Congress,Democrats and Republicans had very similar median scores. By the 118th Congress, Republicans showed a substanitally higher median, while Democrats experienced a smaller increase. These differences suggest that the overall increase in ideological extremity is greater among Republicans. 
 
 ```{r}
 
@@ -200,15 +235,24 @@ p5 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = party)) +
     y = "Absolute DW-NOMINATE Score",
     fill = "Party"
   ) +
+  scale_fill_manual(
+    values = c(
+      "Democrat" = "#2166AC",
+      "Republican" = "#B2182B",
+      "Other" = "#18b24b"
+    )
+  ) +
   theme_minimal()
 
 p5
 
-ggsave("notebooks/EDA/voteview_eda_figures/p5.png", plot = p5)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p5.png"), plot = p5)
 
 ```
 
 #### Ideological extremity by chamber
+
+This line graph compares absolute DW-NOMINATE scores in the House of Representatives and Senate across Congresses. Both chambers show an overall increase in ideological extremity over time. The House generally had higher average absolute DW-NOMINATE scores compared to the Sante. However, the Senate experienced a sharper increase beginning around the 112th Congress.  
 
 ```{r}
 
@@ -228,9 +272,11 @@ p6 <- df |>
 
 p6
 
-ggsave("notebooks/EDA/voteview_eda_figures/p6.png", plot = p6)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p6.png"), plot = p6)
 
 ```
+
+This final boxplot compares absolute DW-NOMINATE score distributuons between the 97th and 118th Congresses, with separate panels for the House and the Senate. 
 
 ```{r}
 
@@ -247,6 +293,6 @@ p7 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = factor(congress
 
 p7
 
-ggsave("notebooks/EDA/voteview_eda_figures/p7.png", plot = p7)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p7.png"), plot = p7)
 
 ```
