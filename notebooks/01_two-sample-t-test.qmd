@@ -11,11 +11,13 @@ execute:
 
 # Exploring Political Polarization
 
-### Research Question: Are members' absolute DW-NOMINATE score (ideological extremity) higher in the 118th Congress (2023-2025) than the 97th (1981-1983), counting each member once?
+## Research Question: 
 
-DESCRIBE TEST USED
+**Are members' absolute DW-NOMINATE score (ideological extremity) higher in the 118th Congress (2023-2025) than the 97th (1981-1983), counting each member once?**
 
-DESCRIBE DATA USED
+We investigate this question by comparing the absolute first-dimension DW-NOMINATE scores of congressional members in the two Congresses. Taking the absolute value allows us to measure ideological extremity regardless of whether a member is ideologically liberal or conservative. 
+
+We use a Welch two-sample t-test to determine whether the average ideological extremity of members in the 118th Congress is statistically significantly higher than that of members in the 97th Congress. 
 
 ```{r}
 # setup and imports
@@ -26,10 +28,12 @@ library(knitr)
 library(dplyr)
 
 
-df <- read.csv("data/raw-data/HSall_members.csv")
+df <- read.csv("../data/raw-data/HSall_members.csv")
 head(df)
 
 ```
+
+We use the Voteview historical congressional membership dataset, which importantly contains legislators' DW-NOMINATE scores. We restrict the dataset to the 97th and 118th Congresses and include members of both the House of Representatives and Senate. Our variable of interest is the absolute value of the first DW-NOMINATE dimension. This measures each legislator's ideological distance from the center given their rollcall votes and serves as our measure of ideological extremity. 
 
 ```{r}
 # data cleaning
@@ -37,7 +41,7 @@ head(df)
 head(df)
 
 df <- df |>
-    filter(congress %in% c(97, 118))
+    filter(congress %in% c(97, 118)) |>
     filter(chamber %in% c("House", "Senate"))
 
 df <- df |>
@@ -50,9 +54,17 @@ df <- df |>
 
 head(df)
 
-write_csv(df, "data/processed-data/cleaned_HSall_members.csv")
+write_csv(df, "../data/processed-data/cleaned_HSall_members.csv")
 
 ```
+
+## T-Test:
+
+We use a one-sided Welch two-sample t-test to compare the mean absolute DW-NOMINATE scores of the 97th and 118th Congresses. 
+
+### Visualization:
+
+This boxplot compares the distribution of absolute DW-NOMINATE scores across the two Congresses. This provides an initial visual indication that the 118th Congress has more ideological extremity than the 97th Congress as it has a higher meidan and overall distribution. 
 
 ```{r}
 # data visualization
@@ -62,6 +74,18 @@ df |>
     geom_boxplot() + ggtitle("DW_NOMINATE Score")
 
 ```
+
+### T-Test results:
+
+We are comparing the absolute mean DW-NOMINATE score of the 97th congress and the 118th congress. 
+
+The hypotheses are:
+
+$H_0: \mu_{118} - \mu_{97} = 0$
+$H_0: \mu_{118} - \mu_{97} > 0$
+
+where $\mu_{118}$ is the absolute mean DW-NOMINATE score of the 118th Congress and $\mu_{97}$ is the absolute mean DW-NOMINATE score of the 97th Congress.
+
 
 ```{r}
 # t-test
@@ -74,28 +98,18 @@ t.test(pol118, pol97, alt="greater")
 
 ```
 
-## CONCLUSION
-
-We are comparing the absolute mean DW-NOMINATE score of the 97th congress and the 118th congress. 
-
-The hypotheses are:
-
-$H_0: \mu_{118} - \mu_{97} = 0$
-$H_0: \mu_{118} - \mu_{97} > 0$
-
-where $\mu_{118}$ is the absolute mean DW-NOMINATE score of the 118th Congress and $\mu_{97}$ is the absolute mean DW-NOMINATE score of the 97th Congress.
-
 From the output:
-* Test statistic: $13.894$
-* Degrees of Freedom: $1097.5$
+* Test statistic: $14.006$
+* Degrees of Freedom: $1096$
 * p-value: $< 2.2e-16$
 * absolute mean DW-NOMINATE score of 118th: $0.4452$
-* absolute mean DW-Nominate score of 97th: $0.3126$
+* absolute mean DW-Nominate score of 97th: $0.3119$
 
 Because the p-value is extremely small, we reject $H_0$ at the 5% significance level. There is strong statistical evidence that the absolute mean DW-NOMINATE score of the 118th Congress is greather than the absolute mean DW-NOMINATE score of the 97th Congress. **This is to say, the 118th Congress is more ideologically extreme than the 97th Congress.** Further, we are 95% confident that the true differnece in asbolute mean DW-NOMINATE score is greater than approximately $0.1168408$. In context, this means that the absolute mean DW-NOMINATE score of the 118th Congress is estimated to be at least $0.116$ units greater than the absolute mean DW-NOMINATE score of 97th Congress. 
-  
 
-## Permutation Test
+### Permutation test: 
+
+As a robustness check, we conduct a permutaiton test to evaluate whether the observed difference in mean ideological extremity could have occurred by chance. 
 
 ```{r}
 
@@ -120,3 +134,5 @@ observed_diff
 perm_pvalue
 
 ```
+
+As the permutation test p-value is significantly less than the 0.05, the signficance level, we can conclude that the permutation test supports the conclusion that ideological extremity incresed betwen the two Congresses. 
