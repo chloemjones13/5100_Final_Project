@@ -1,0 +1,299 @@
+---
+title: "Polarization and Economic Uncertainty: Do They Move Together?"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| include: false
+library(tidyverse)
+library(forecast)
+library(lmtest)
+library(plotly)
+library(knitr)
+library(kableExtra)
+library(here)
+```
+
+**Research question:** Do congressional polarization and economic uncertainty move together over time, and does past polarization improve predictions of economic uncertainty?
+
+```{r}
+ts_quarterly <- read_csv(here("data", "processed_timeseries", "ts_quarterly.csv"))
+ts_objects <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+
+party_ts <- ts_objects$party
+log_epu_ts <- log(ts_objects$epu)
+log_vix_ts <- log(ts_objects$vix)
+
+###### Stationary versions (from the EDA) ######
+diff_party <- diff(party_ts)       # d = 1
+diff_log_epu <- diff(log_epu_ts)   # log, d = 1
+log_vix_stat <- window(log_vix_ts, start = start(diff_party))  # log, d = 0; same start as the differenced series
+```
+
+# Step 1: Plotting the Series Together
+
+Each series is **standardized** (mean 0, standard deviation 1) so they can share one axis.
+
+```{r}
+ts_standardized <- ts_quarterly %>%
+  mutate(`Party-line voting` = as.numeric(scale(party_line_share)),
+         `EPU (log)` = as.numeric(scale(log(epu))),
+         `VIX (log)` = as.numeric(scale(log(vix))))
+
+plot_ly(ts_standardized, x = ~quarter) %>%
+  add_lines(y = ~`Party-line voting`, name = "Party-line voting", line = list(color = "black")) %>%
+  add_lines(y = ~`EPU (log)`, name = "EPU (log)", line = list(color = "blue")) %>%
+  add_lines(y = ~`VIX (log)`, name = "VIX (log)", line = list(color = "red")) %>%
+  layout(title = "Polarization and Economic Uncertainty (Standardized)",
+         xaxis = list(title = "Quarter"),
+         yaxis = list(title = "Standard Deviations from Mean"),
+         hovermode = "x unified")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Over the long run, party-line voting and EPU both drift upward.** Both are lower in the late 1990s–2000s and higher after about 2010, and both reach their highest levels in 2025.
+- **In the short run, they don't line up.** Both peak in 2025, but in different ways: EPU's peak is a one-quarter spike from the tariff announcements (359 in 2025 Q2), while party-line voting stays high all year and peaks in 2025 Q4 (0.89). EPU's other big spikes (COVID-19 in 2020 Q2 and 2026 Q1) have no matching jump in party-line voting. Party-line voting's biggest moves follow the congressional calendar instead: it often drops in the lame-duck session after an election (largest in 2012 Q4 and 2016 Q4) and jumps when a new Congress starts (largest in 2017 Q1 and 2005 Q1). None of those moves shows up in EPU.
+- **VIX has no long-run trend.** It spikes at financial crises (2008, 2020) and returns to its usual level, independent of polarization.
+- Two series that both drift upward can look related even when they aren't. That's why the tests below use the **stationary** (differenced and logged) versions.
+:::
+
+# Step 2: Cross-Correlation (CCF)
+
+::: panel-tabset
+### Party-Line vs. EPU
+
+```{r}
+ggCcf(diff_party, diff_log_epu, lag.max = 12) +
+  ggtitle("CCF: Δ Party-Line Voting vs. Δ Log EPU") +
+  theme_minimal()
+```
+
+### Party-Line vs. VIX
+
+```{r}
+ggCcf(diff_party, log_vix_stat, lag.max = 12) +
+  ggtitle("CCF: Δ Party-Line Voting vs. Log VIX") +
+  theme_minimal()
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Party-line vs. EPU:** the correlation at lag 0 is essentially zero, so the two don't change in the same quarter. A few spikes touch the bounds (lags −9, −4, and +10, all about ±0.16), but they are isolated, point in different directions, and show no consistent pattern. With 25 lags shown, one or two crossings at the 5% level are expected by chance alone.
+- **Party-line vs. VIX:** every spike is inside the bounds, so there is no correlation at any lag.
+- **Conclusion:** neither EPU nor VIX moves systematically before, with, or after changes in party-line voting.
+:::
+
+# Step 3: Granger Causality Test
+
+The **Granger test** asks whether past values of x improve predictions of y beyond what y's own past already gives.
+
+- **Null hypothesis:** past x does **not** help predict y.
+- **p \< 0.05:** past x helps predict y. We say x "Granger-causes" y.
+
+::: panel-tabset
+### Party-Line and EPU
+
+```{r}
+# Define lag orders
+orders <- c(1, 2, 4, 8)
+
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(orders) * 2, ncol = 4)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through lag orders and both directions
+for (k in orders) {
+
+  # Does past polarization predict EPU?
+  test_1 <- grangertest(diff_log_epu ~ diff_party, order = k)
+  results_matrix[i, ] <- c("Polarization → EPU", k, round(test_1$F[2], 3), round(test_1$`Pr(>F)`[2], 4))
+  i <- i + 1
+
+  # Does past EPU predict polarization?
+  test_2 <- grangertest(diff_party ~ diff_log_epu, order = k)
+  results_matrix[i, ] <- c("EPU → Polarization", k, round(test_2$F[2], 3), round(test_2$`Pr(>F)`[2], 4))
+  i <- i + 1
+}
+
+# Convert matrix to data frame
+granger_epu <- as.data.frame(results_matrix)
+colnames(granger_epu) <- c("Direction", "Lag (quarters)", "F", "p-value")
+
+# Highlight significant rows
+sig_rows <- which(as.numeric(granger_epu$`p-value`) < 0.05)
+
+knitr::kable(granger_epu, align = 'c', caption = "Granger Tests: Polarization and EPU") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(sig_rows, bold = TRUE, background = "#FFFF99")
+```
+
+### Party-Line and VIX
+
+```{r}
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(orders) * 2, ncol = 4)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through lag orders and both directions
+for (k in orders) {
+
+  # Does past polarization predict VIX?
+  test_1 <- grangertest(log_vix_stat ~ diff_party, order = k)
+  results_matrix[i, ] <- c("Polarization → VIX", k, round(test_1$F[2], 3), round(test_1$`Pr(>F)`[2], 4))
+  i <- i + 1
+
+  # Does past VIX predict polarization?
+  test_2 <- grangertest(diff_party ~ log_vix_stat, order = k)
+  results_matrix[i, ] <- c("VIX → Polarization", k, round(test_2$F[2], 3), round(test_2$`Pr(>F)`[2], 4))
+  i <- i + 1
+}
+
+# Convert matrix to data frame
+granger_vix <- as.data.frame(results_matrix)
+colnames(granger_vix) <- c("Direction", "Lag (quarters)", "F", "p-value")
+
+# Highlight significant rows
+sig_rows <- which(as.numeric(granger_vix$`p-value`) < 0.05)
+
+knitr::kable(granger_vix, align = 'c', caption = "Granger Tests: Polarization and VIX") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(sig_rows, bold = TRUE, background = "#FFFF99")
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **None of the 16 tests is significant at the 5% level**, in either direction, at any lag.
+- **Polarization → EPU:** the closest result is at lag 4 (p = 0.069), meaning one year of past polarization. It points in the hypothesized direction but is not significant, and it disappears at lag 8 (p = 0.45).
+- **EPU → Polarization:** all p-values are 0.17 or higher.
+- **Polarization ↔ VIX:** all p-values are 0.33 or higher, in both directions.
+- **Conclusion:** past polarization does **not** improve predictions of economic uncertainty beyond uncertainty's own past, and uncertainty does not predict polarization either.
+- **Robustness:** the models notebook finds that log EPU is stationary around a linear trend, so the alternative to differencing it is removing that trend. Rerunning the cross-correlations and Granger tests with detrended log EPU gives the same answer: no cross-correlation crosses the bounds, and no Granger test is significant (lowest p = 0.12).
+:::
+
+# Step 4: Political Conflict Events and Uncertainty
+
+The Granger tests used quarterly lags, so they can miss effects that spike and fade within one quarter. Here we ask the question directly: **does EPU rise in quarters with a government shutdown or a major debt-ceiling standoff?**
+
+**Which quarters count as conflict:** any quarter with a lapse in appropriations that shut down more than one department, or a major debt-ceiling standoff. The rule was fixed before testing. The 2026 Q2 DHS-only lapse does not meet it. Dates come from the Congressional Research Service: [RL34680](https://www.everycrsreport.com/reports/RL34680.html) (earlier shutdowns), [R49105](https://www.everycrsreport.com/reports/R49105.html) (2025–2026 lapses), and [RL31967](https://www.everycrsreport.com/reports/RL31967.html) and [R43389](https://www.everycrsreport.com/reports/R43389.html) (debt-limit episodes).
+
+**Why we test changes, not levels:** the models notebook found that log EPU behaves like a random walk, so EPU in one quarter is strongly tied to EPU in the quarter before. The t-test, Wilcoxon test, and bootstrap all assume independent observations, which EPU levels violate. EPU is also higher after 2008 overall, and most conflict quarters fall after 2008, so comparing levels would partly compare eras rather than conflicts. The **quarter-over-quarter change in log EPU** solves both problems: it is close to white noise (independent), and it removes the long-run trend. A change of 0.10 in log EPU is roughly a 10% rise in EPU.
+
+```{r}
+###### Quarters with a shutdown or major debt-ceiling standoff ######
+conflict_quarters <- as.Date(c(
+  "1990-10-01",  # Oct 1990 shutdown
+  "1995-10-01",  # Nov 1995 shutdown + debt-ceiling standoff
+  "1996-01-01",  # Dec 1995–Jan 1996 shutdown
+  "2011-07-01",  # 2011 debt-ceiling crisis
+  "2013-10-01",  # Oct 2013 shutdown + debt ceiling
+  "2018-01-01",  # Jan 2018 shutdown
+  "2018-10-01",  # Dec 2018–Jan 2019 shutdown
+  "2019-01-01",  # Dec 2018–Jan 2019 shutdown
+  "2021-10-01",  # 2021 debt-ceiling standoff
+  "2023-04-01",  # 2023 debt-ceiling standoff
+  "2025-10-01",  # Oct–Nov 2025 shutdown
+  "2026-01-01"   # Jan 31–Feb 3, 2026 shutdown (about half of agencies) + DHS lapse from Feb 14
+))
+
+event_data <- ts_quarterly %>%
+  arrange(quarter) %>%
+  mutate(conflict = ifelse(quarter %in% conflict_quarters, "Conflict", "No conflict"),
+         d_log_epu = log(epu) - dplyr::lag(log(epu))) %>%  # quarter-over-quarter change in log EPU
+  filter(!is.na(d_log_epu))                                 # first quarter has no previous quarter
+
+table(event_data$conflict)
+```
+
+```{r}
+ggplot(event_data, aes(x = conflict, y = d_log_epu, fill = conflict)) +
+  geom_boxplot(alpha = 0.6) +
+  geom_jitter(width = 0.15, alpha = 0.5) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "Quarter-over-Quarter Change in Log EPU: Conflict vs. Other Quarters",
+       x = "", y = "Change in Log EPU (≈ % change / 100)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## Checking Assumptions
+
+```{r}
+# Normality of the change in log EPU in each group (Shapiro–Wilk: H0 = normal)
+shapiro.test(event_data$d_log_epu[event_data$conflict == "Conflict"])
+shapiro.test(event_data$d_log_epu[event_data$conflict == "No conflict"])
+```
+
+## Two-Sample t-test (Welch)
+
+H0: the mean change in log EPU is the same in conflict and other quarters. Welch's t-test does not assume equal variances.
+
+```{r}
+t.test(d_log_epu ~ conflict, data = event_data)
+```
+
+## Wilcoxon Rank-Sum Test (Non-Parametric)
+
+H0: the change in log EPU has the same distribution in both groups. This doesn't assume normality, so it checks that the t-test result isn't driven by the normality assumption.
+
+```{r}
+wilcox.test(d_log_epu ~ conflict, data = event_data)
+```
+
+## Bootstrap Confidence Interval
+
+```{r}
+set.seed(5100)
+B <- 5000
+conflict_change <- event_data$d_log_epu[event_data$conflict == "Conflict"]
+other_change <- event_data$d_log_epu[event_data$conflict == "No conflict"]
+
+# Bootstrap the difference in mean change (conflict − other)
+boot_diff <- replicate(B, mean(sample(conflict_change, replace = TRUE)) -
+                          mean(sample(other_change, replace = TRUE)))
+
+# 95% percentile confidence interval
+quantile(boot_diff, c(0.025, 0.975))
+
+ggplot(data.frame(diff = boot_diff), aes(x = diff)) +
+  geom_histogram(bins = 40, fill = "steelblue", alpha = 0.7) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Bootstrap Distribution: Difference in Mean Change in Log EPU (Conflict − Other)",
+       x = "Difference in Mean Change in Log EPU", y = "Count") +
+  theme_minimal()
+```
+
+::: {.callout-note title="Interpretation"}
+- **Group sizes:** 12 conflict quarters vs. 134 other quarters.
+- **Normality:** the change in log EPU is approximately normal in both groups (Shapiro–Wilk p = 0.92 and p = 0.67), so the **Welch t-test is the primary result**, with the Wilcoxon test and bootstrap as checks.
+- **Welch t-test:** EPU rises by about **9.7%** on average in conflict quarters (mean change 0.093) vs. essentially no change in other quarters (−0.003). **p = 0.036**, and the 95% CI for the difference (0.007 to 0.186) excludes zero.
+- **Wilcoxon rank-sum test:** **p = 0.043**, so the result holds without assuming normality.
+- **Bootstrap:** the 95% CI for the difference in mean change is about **0.02 to 0.17**, entirely above zero.
+- **Consistency:** EPU went up in 10 of the 12 conflict quarters, compared with about half of other quarters.
+
+**Conclusion:** all three tests reject the null at the 5% level. Economic policy uncertainty rises by roughly 10% in quarters with a government shutdown or major debt-ceiling standoff, beyond its usual quarter-to-quarter movement. With only 12 conflict quarters, the size of the effect is uncertain (the CI runs from under 1% to about 19%), but the direction is clear.
+:::
+
+# Conclusion
+
+::: {.callout-note title="Answer to the Research Question"}
+**Do polarization and economic uncertainty move together?** **Not in any way we can detect.** Both have risen since the early 2000s, but their quarter-to-quarter changes are unrelated: the cross-correlations show no consistent link at any lag.
+
+**Does past polarization improve predictions of economic uncertainty?** **No.** Across lags of one quarter to two years, past party-line voting does not help predict EPU or VIX (all Granger p-values above 0.05).
+
+**Does open political conflict coincide with higher uncertainty?** **Yes.** EPU rises by about 10% in quarters with a government shutdown or debt-ceiling standoff, compared with almost no change in other quarters. The t-test (p = 0.036), Wilcoxon test (p = 0.043), and bootstrap CI all agree at the 5% level.
+
+**What this means:** the general level of partisanship in Congress is not a useful early warning sign for economic uncertainty, which is driven mostly by specific shocks like the 2008 financial crisis, COVID-19, and the 2025 tariffs. Polarization matters when it turns into open fiscal conflict: shutdowns and debt-ceiling standoffs come with measurable jumps in policy uncertainty.
+
+**Limitations:** quarterly data may hide short-lived effects; only 12 conflict quarters limits statistical power and makes the effect size imprecise; conflict dates were compiled manually, and the result depends on that list (counting the 2026 Q2 DHS-only lapse as well weakens it to p ≈ 0.10); the test shows that conflict and rising uncertainty occur together, not that conflict causes it; Granger tests show prediction, not causation, and are outside the core course material.
+:::

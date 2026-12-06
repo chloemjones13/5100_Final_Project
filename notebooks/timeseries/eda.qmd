@@ -351,10 +351,10 @@ wrap_plots(acf_plot, pacf_plot, ncol = 1)
 
 # Summary
 
-| Series            | Transform | Stationary?        | d | p   | q   | Starting model |
-|-------------------|-----------|--------------------|---|-----|-----|----------------|
-| Party-line voting | None      | No (p = 0.21)      | 1 | 0–2 | 1   | ARIMA(0,1,1)   |
-| EPU               | Log       | No (p = 0.080)     | 1 | 0–2 | 0–2 | ARIMA(0,1,0)   |
-| VIX               | Log       | Borderline (p = 0.090) | 0 | 1–2 | 0–1 | ARIMA(1,0,0) |
+| Series            | Transform | Stationary?            | d   | p   | q   | Starting model |
+|-----------|-----------|-----------|-----------|-----------|-----------|-----------|
+| Party-line voting | None      | No (p = 0.21)          | 1   | 0–2 | 1   | ARIMA(0,1,1)   |
+| EPU               | Log       | No (p = 0.080)         | 1   | 0–2 | 0–2 | ARIMA(0,1,0)   |
+| VIX               | Log       | Borderline (p = 0.090) | 0   | 1–2 | 0–1 | ARIMA(1,0,0)   |
 
 None of the series has seasonality worth modeling. EPU and VIX are log-transformed to stabilize their variance.

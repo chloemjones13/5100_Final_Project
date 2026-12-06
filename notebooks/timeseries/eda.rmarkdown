@@ -1,0 +1,360 @@
+---
+title: "Time Series EDA: Polarization and Economic Uncertainty"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| include: false
+library(tidyverse)
+library(forecast)
+library(tseries)
+library(plotly)
+library(patchwork)
+library(here)
+```
+
+# Data
+
+Quarterly, 1990:Q1–2026:Q3 (147 quarters): **party-line vote share** (Voteview), **EPU** (FRED: USEPUINDXM), and **VIX** (FRED: VIXCLS).
+
+```{r}
+ts_quarterly <- read_csv(here("data", "processed_timeseries", "ts_quarterly.csv"))
+ts_objects <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
+
+party_ts <- ts_objects$party
+epu_ts <- ts_objects$epu
+vix_ts <- ts_objects$vix
+```
+
+```{r}
+###### Events and recessions to mark on the plots ######
+events <- data.frame(
+  date = as.Date(c("1995-01-01", "1995-10-01", "2001-07-01", "2008-07-01", "2011-07-01",
+                   "2013-10-01", "2018-10-01", "2020-01-01", "2025-04-01", "2025-10-01")),
+  label = c("GOP takes House", "1995–96 shutdown", "9/11", "Lehman collapse",
+            "Debt-ceiling crisis", "2013 shutdown", "2018–19 shutdown", "COVID-19",
+            "Tariff announcements", "2025 shutdown")
+)
+
+recessions <- data.frame(
+  start = as.Date(c("1990-07-01", "2001-01-01", "2007-10-01", "2020-01-01")),
+  end   = as.Date(c("1991-04-01", "2002-01-01", "2009-07-01", "2020-07-01"))
+)
+
+recession_shapes <- lapply(1:nrow(recessions), function(i) {
+  list(type = "rect", xref = "x", yref = "paper",
+       x0 = format(recessions$start[i]), x1 = format(recessions$end[i]), y0 = 0, y1 = 1,
+       fillcolor = "grey", opacity = 0.2, line = list(width = 0), layer = "below")
+})
+```
+
+# Step 1: Plotting the Data
+
+Grey bands are recessions. Hover over the red dotted lines to see each event.
+
+::: panel-tabset
+### Party-Line Voting
+
+```{r}
+plot_ly(ts_quarterly, x = ~quarter) %>%
+  add_lines(y = ~party_line_share, name = "Party-line share", line = list(color = "blue")) %>%
+  add_segments(data = events, x = ~date, xend = ~date, y = 0.25, yend = 0.95,
+               text = ~label, hoverinfo = "text", name = "Events",
+               line = list(color = "red", dash = "dot", width = 1)) %>%
+  layout(title = "Congressional Party-Line Voting",
+         xaxis = list(title = "Quarter"), yaxis = list(title = "Share of Party-Line Votes"),
+         shapes = recession_shapes)
+```
+
+### EPU
+
+```{r}
+plot_ly(ts_quarterly, x = ~quarter) %>%
+  add_lines(y = ~epu, name = "EPU", line = list(color = "blue")) %>%
+  add_segments(data = events, x = ~date, xend = ~date, y = 50, yend = 370,
+               text = ~label, hoverinfo = "text", name = "Events",
+               line = list(color = "red", dash = "dot", width = 1)) %>%
+  layout(title = "Economic Policy Uncertainty",
+         xaxis = list(title = "Quarter"), yaxis = list(title = "EPU Index"),
+         shapes = recession_shapes)
+```
+
+### VIX
+
+```{r}
+plot_ly(ts_quarterly, x = ~quarter) %>%
+  add_lines(y = ~vix, name = "VIX", line = list(color = "blue")) %>%
+  add_segments(data = events, x = ~date, xend = ~date, y = 10, yend = 60,
+               text = ~label, hoverinfo = "text", name = "Events",
+               line = list(color = "red", dash = "dot", width = 1)) %>%
+  layout(title = "Market Volatility (VIX)",
+         xaxis = list(title = "Quarter"), yaxis = list(title = "VIX Index"),
+         shapes = recession_shapes)
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Party-line voting** trends upward: it peaks in 1995 when the GOP takes the House, bottoms out around 2001 (0.29), then climbs to 0.89 in 2025. It is noisy from quarter to quarter.
+- **EPU** steps up after 2008 and spikes at the 2011 debt-ceiling crisis, COVID-19, and the 2025 tariffs (359, the maximum). Spikes get bigger over time, so the variance is not constant.
+- **VIX** has no trend. It spikes in crises (58.6 in 2008) and quickly returns to about 19.
+:::
+
+# Step 2: Decomposition and Lag Plots
+
+::: panel-tabset
+### Party-Line Voting
+
+```{r}
+autoplot(decompose(party_ts, "additive")) + ggtitle("Decomposition: Party-Line Voting")
+gglagplot(party_ts, do.lines = FALSE) + ggtitle("Lag Plot: Party-Line Voting") + theme_minimal()
+```
+
+### EPU
+
+```{r}
+autoplot(decompose(epu_ts, "additive")) + ggtitle("Decomposition: EPU")
+gglagplot(epu_ts, do.lines = FALSE) + ggtitle("Lag Plot: EPU") + theme_minimal()
+```
+
+### VIX
+
+```{r}
+autoplot(decompose(vix_ts, "additive")) + ggtitle("Decomposition: VIX")
+gglagplot(vix_ts, do.lines = FALSE) + ggtitle("Lag Plot: VIX") + theme_minimal()
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Seasonality is negligible for all three** (party-line ±0.03, EPU ±1.5, VIX ±0.8), so it isn't modeled.
+- **Party-line voting:** the trend rises from 0.42 (2002) to 0.85 (2025). Lag plots stay positive across lags, which shows strong persistence.
+- **EPU:** the trend moves in steps around shocks, and the remainder grows after 2019.
+- **VIX:** the lag plots fade to a cloud by the higher lags, so shocks don't last and the series is mean-reverting.
+:::
+
+# Step 3: ACF, PACF, and ADF Test
+
+ADF null hypothesis: the series is **non-stationary**. p \< 0.05 means stationary.
+
+::: panel-tabset
+### Party-Line Voting
+
+```{r}
+wrap_plots(ggAcf(party_ts, 40) + ggtitle("ACF: Party-Line Voting"),
+           ggPacf(party_ts, 40) + ggtitle("PACF: Party-Line Voting"), ncol = 1)
+tseries::adf.test(party_ts)
+```
+
+### EPU
+
+```{r}
+wrap_plots(ggAcf(epu_ts, 40) + ggtitle("ACF: EPU"),
+           ggPacf(epu_ts, 40) + ggtitle("PACF: EPU"), ncol = 1)
+tseries::adf.test(epu_ts)
+tseries::kpss.test(epu_ts, null = "Level")
+```
+
+### VIX
+
+```{r}
+wrap_plots(ggAcf(vix_ts, 40) + ggtitle("ACF: VIX"),
+           ggPacf(vix_ts, 40) + ggtitle("PACF: VIX"), ncol = 1)
+tseries::adf.test(vix_ts)
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **Party-line voting:** the ACF decays slowly and ADF p = 0.21, so it is **non-stationary** and needs **d = 1**.
+- **EPU:** ADF p = 0.038 says stationary, but KPSS p = 0.01 says not. `adf.test()` includes a trend, so EPU is likely **trend-stationary**. We'll compare d = 0 with a trend against d = 1.
+- **VIX:** the ACF dies out within about 8 quarters and ADF p = 0.083 is borderline, so we treat it as **stationary** with **d = 0**.
+:::
+
+# Step 4: Log Transformation
+
+EPU and VIX have spikes that get larger as the level rises (heteroscedasticity), so we apply a **log transformation** to stabilize the variance. Party-line voting is a share between 0.29 and 0.89 with no growing variance, so it is not transformed.
+
+::: panel-tabset
+### EPU
+
+```{r}
+###### Log-Transformed EPU ######
+log_epu_ts <- log(epu_ts)
+
+p1 <- autoplot(epu_ts, color = "blue") +
+  labs(title = "EPU", x = "Time", y = "EPU Index") +
+  theme_minimal()
+
+p2 <- autoplot(log_epu_ts, color = "red") +
+  labs(title = "Log-Transformed EPU", x = "Time", y = "Log EPU") +
+  theme_minimal()
+
+wrap_plots(p1, p2, ncol = 1)
+```
+
+```{r}
+###### Differencing the Original and Log-Transformed Data ######
+diff_epu <- diff(epu_ts)
+diff_log_epu <- diff(log_epu_ts)
+
+p1 <- ggplot() +
+  geom_line(aes(x = time(diff_epu), y = diff_epu), color = "blue") +
+  labs(title = "Differenced EPU",
+       x = "Time",
+       y = "Differenced EPU") +
+  theme_minimal()
+
+p2 <- ggplot() +
+  geom_line(aes(x = time(diff_log_epu), y = diff_log_epu), color = "red") +
+  labs(title = "Differenced Log-Transformed EPU",
+       x = "Time",
+       y = "Differenced Log EPU") +
+  theme_minimal()
+
+wrap_plots(p1, p2, ncol = 1)
+```
+
+```{r}
+tseries::adf.test(log_epu_ts)
+```
+
+```{r}
+###### ACF and PACF of First Differenced Log-Transformed EPU ######
+acf_plot <- ggAcf(diff_log_epu, 50) +
+  labs(title = "ACF of First Differenced Log-Transformed EPU") +
+  theme_minimal()
+
+pacf_plot <- ggPacf(diff_log_epu, 50) +
+  labs(title = "PACF of First Differenced Log-Transformed EPU") +
+  theme_minimal()
+
+wrap_plots(acf_plot, pacf_plot, ncol = 1)
+```
+
+### VIX
+
+```{r}
+###### Log-Transformed VIX ######
+log_vix_ts <- log(vix_ts)
+
+p1 <- autoplot(vix_ts, color = "blue") +
+  labs(title = "VIX", x = "Time", y = "VIX Index") +
+  theme_minimal()
+
+p2 <- autoplot(log_vix_ts, color = "red") +
+  labs(title = "Log-Transformed VIX", x = "Time", y = "Log VIX") +
+  theme_minimal()
+
+wrap_plots(p1, p2, ncol = 1)
+```
+
+```{r}
+###### Differencing the Original and Log-Transformed Data ######
+diff_vix <- diff(vix_ts)
+diff_log_vix <- diff(log_vix_ts)
+
+p1 <- ggplot() +
+  geom_line(aes(x = time(diff_vix), y = diff_vix), color = "blue") +
+  labs(title = "Differenced VIX",
+       x = "Time",
+       y = "Differenced VIX") +
+  theme_minimal()
+
+p2 <- ggplot() +
+  geom_line(aes(x = time(diff_log_vix), y = diff_log_vix), color = "red") +
+  labs(title = "Differenced Log-Transformed VIX",
+       x = "Time",
+       y = "Differenced Log VIX") +
+  theme_minimal()
+
+wrap_plots(p1, p2, ncol = 1)
+```
+
+```{r}
+tseries::adf.test(log_vix_ts)
+```
+
+```{r}
+###### ACF and PACF of Log-Transformed VIX ######
+acf_plot <- ggAcf(log_vix_ts, 50) +
+  labs(title = "ACF of Log-Transformed VIX") +
+  theme_minimal()
+
+pacf_plot <- ggPacf(log_vix_ts, 50) +
+  labs(title = "PACF of Log-Transformed VIX") +
+  theme_minimal()
+
+wrap_plots(acf_plot, pacf_plot, ncol = 1)
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **EPU:** before the log, the differenced series swings by ±100 in 2020 and 2025 but only ±20–30 in the 1990s. After the log, the swings are similar in size across the whole period (mostly ±0.25–0.4), so the log stabilizes the variance. Log EPU has ADF p = 0.080, so it is **not stationary** and needs **d = 1**.
+- **VIX:** before the log, the 2008 jump (+33) dwarfs everything else. After the log, the 2008 and 2020 spikes (about 0.8) sit much closer to typical crisis moves (about 0.5). Some clustering around crises remains, but it is much less extreme. Log VIX has ADF p = 0.090, about the same as the raw series, so we keep treating it as **stationary** with **d = 0**.
+- We model **log EPU** and **log VIX** from here on. Party-line voting stays untransformed.
+:::
+
+# Step 5: Differencing and Choosing p, q
+
+::: panel-tabset
+### Party-Line Voting
+
+```{r}
+diff_1 <- diff(party_ts)
+diff_2 <- diff(party_ts, differences = 2)
+
+wrap_plots(ggAcf(diff_1, 50) + ggtitle("ACF: First Difference"),
+           ggAcf(diff_2, 50) + ggtitle("ACF: Second Difference"),
+           ggPacf(diff_1, 50) + ggtitle("PACF: First Difference"), ncol = 1)
+tseries::adf.test(diff_1)
+```
+
+### Log EPU
+
+```{r}
+diff_3 <- diff(log_epu_ts)
+diff_4 <- diff(log_epu_ts, differences = 2)
+
+wrap_plots(ggAcf(diff_3, 50) + ggtitle("ACF: First Difference of Log EPU"),
+           ggAcf(diff_4, 50) + ggtitle("ACF: Second Difference of Log EPU"),
+           ggPacf(diff_3, 50) + ggtitle("PACF: First Difference of Log EPU"), ncol = 1)
+tseries::adf.test(diff_3)
+```
+
+### Log VIX
+
+```{r}
+###### ACF and PACF of Log-Transformed VIX (d = 0) ######
+acf_plot <- ggAcf(log_vix_ts, 50) +
+  labs(title = "ACF of Log-Transformed VIX") +
+  theme_minimal()
+
+pacf_plot <- ggPacf(log_vix_ts, 50) +
+  labs(title = "PACF of Log-Transformed VIX") +
+  theme_minimal()
+
+wrap_plots(acf_plot, pacf_plot, ncol = 1)
+```
+:::
+
+::: {.callout-note title="Interpretation"}
+- **One difference is enough** for party-line voting and log EPU. The second difference makes the lag-1 ACF strongly negative, which is a sign of over-differencing.
+- **Party-line (d = 1):** one big ACF spike at lag 1 (−0.49) gives **q = 1**. PACF spikes at lags 1–2 give **p = 0–2**. Start with **ARIMA(0,1,1)**.
+- **Log EPU (d = 1):** the ACF and PACF are almost entirely inside the bounds, with only a borderline spike at lag 2 (about −0.16). The differenced log series is close to white noise, so a simple model may be enough: **p, q = 0–2**, starting with **ARIMA(0,1,0)**.
+- **Log VIX (d = 0):** the PACF cuts off after lag 1 (0.78) and the ACF decays gradually, an AR(1) pattern. So **p = 1–2, q = 0–1**, starting with **ARIMA(1,0,0)**. The slow wave in the ACF (negative around lag 20, positive around lag 45) reflects the roughly 10-year swings between calm and crisis periods.
+:::
+
+# Summary
+
+| Series            | Transform | Stationary?            | d   | p   | q   | Starting model |
+|-----------|-----------|-----------|-----------|-----------|-----------|-----------|
+| Party-line voting | None      | No (p = 0.21)          | 1   | 0–2 | 1   | ARIMA(0,1,1)   |
+| EPU               | Log       | No (p = 0.080)         | 1   | 0–2 | 0–2 | ARIMA(0,1,0)   |
+| VIX               | Log       | Borderline (p = 0.090) | 0   | 1–2 | 0–1 | ARIMA(1,0,0)   |
+
+None of the series has seasonality worth modeling. EPU and VIX are log-transformed to stabilize their variance.
