@@ -351,6 +351,19 @@ wrap_plots(acf_plot, pacf_plot, ncol = 1)
 - **Log VIX (d = 0):** the PACF cuts off after lag 1 (0.78) and the ACF decays gradually, an AR(1) pattern. So **p = 1–2, q = 0–1**, starting with **ARIMA(1,0,0)**. The slow wave in the ACF (negative around lag 20, positive around lag 45) reflects the roughly 10-year swings between calm and crisis periods.
 :::
 
+## Check log was right
+
+```{r}
+forecast::BoxCox.lambda(epu_ts)
+forecast::BoxCox.lambda(vix_ts) 
+forecast::BoxCox.lambda(party_ts) 
+```
+
+::: {.callout-note title="Interpretation"}
+The Box-Cox λ estimates confirm which series need a variance-stabilizing transformation. Party-line voting has λ = 1.14, close to 1 (no transformation), so it is left as is. EPU (λ = −0.83) and VIX (λ = −0.76) are well below 1, so both need one. Values below 0 suggest an even stronger transformation than the log (λ = 0), but we use the log because it is interpretable (a change in log ≈ a percent change), and the differenced log series below show roughly constant variance. The heavy-tailed residuals in the VIX model are consistent with λ < 0: the log reduces the crisis spikes but doesn't remove them entirely.
+:::
+
+
 # Summary
 
 | Series            | Transform | Stationary?            | d   | p   | q   | Starting model |

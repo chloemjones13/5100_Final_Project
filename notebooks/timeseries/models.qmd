@@ -27,14 +27,17 @@ ts_objects <- readRDS(here("data", "processed_timeseries", "ts_objects.rds"))
 party_ts <- ts_objects$party
 log_epu_ts <- log(ts_objects$epu)
 log_vix_ts <- log(ts_objects$vix)
+
 ```
 
 # Step 1: Parameter Tuning
 
-From the EDA, d is fixed for each series. AIC and BIC are only comparable between models with the **same d**, so we search p and q with d held fixed.
+The EDA sets d for each series. AIC and BIC are only comparable between models with the **same d**, so we search p and q with d held fixed. Where the EDA left d uncertain (log EPU and log VIX), we search both d = 0 and d = 1 and let the diagnostics and a holdout comparison decide.
 
 ::: panel-tabset
 ### Party-Line Voting
+
+The EDA found party-line voting non-stationary (ADF p = 0.21), so **d = 1**.
 
 ```{r}
 # Define parameter ranges
@@ -71,12 +74,16 @@ colnames(results_party) <- c("p", "d", "q", "AIC", "BIC", "AICc")
 highlight_row <- which.min(results_party$AIC)
 
 # Generate kable table with highlighting for the row with the lowest AIC
-knitr::kable(results_party, align = 'c', caption = "Comparison of ARIMA Models: Party-Line Voting") %>%
+knitr::kable(results_party, align = 'c', caption = "Comparison of ARIMA Models: Party-Line Voting (d = 1)") %>%
   kable_styling(full_width = FALSE, position = "center") %>%
   row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 
 ### Log EPU
+
+The EDA's tests conflicted: ADF with a trend rejected a unit root, while KPSS around a constant level rejected stationarity. EPU could be a **random walk (d = 1)** or **stationary around a rising trend (d = 0 + trend)**, so we search both.
+
+**d = 1**
 
 ```{r}
 # Define parameter ranges
@@ -113,12 +120,12 @@ colnames(results_epu) <- c("p", "d", "q", "AIC", "BIC", "AICc")
 highlight_row <- which.min(results_epu$AIC)
 
 # Generate kable table with highlighting for the row with the lowest AIC
-knitr::kable(results_epu, align = 'c', caption = "Comparison of ARIMA Models: Log EPU") %>%
+knitr::kable(results_epu, align = 'c', caption = "Comparison of ARIMA Models: Log EPU (d = 1)") %>%
   kable_styling(full_width = FALSE, position = "center") %>%
   row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 
-The EDA found that EPU may be **trend-stationary** (ADF with a trend p = 0.038 for raw EPU, while KPSS around a constant level rejected stationarity). So we also fit models with **d = 0 plus a linear trend**. Their AIC and BIC can only be compared with each other, not with the d = 1 table above.
+**d = 0 with a linear trend.** With d = 0, `include.drift = TRUE` adds a linear time trend.
 
 ```{r}
 # Define parameter ranges
@@ -154,12 +161,17 @@ colnames(results_epu_trend) <- c("p", "d", "q", "AIC", "BIC", "AICc")
 # Find the row with the lowest AIC
 highlight_row <- which.min(results_epu_trend$AIC)
 
-knitr::kable(results_epu_trend, align = 'c', caption = "Comparison of ARIMA Models: Log EPU, d = 0 with Linear Trend") %>%
+# Generate kable table with highlighting for the row with the lowest AIC
+knitr::kable(results_epu_trend, align = 'c', caption = "Comparison of ARIMA Models: Log EPU (d = 0 with Linear Trend)") %>%
   kable_styling(full_width = FALSE, position = "center") %>%
   row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 
 ### Log VIX
+
+The EDA treated log VIX as stationary (KPSS p \> 0.10), but ADF was borderline (p = 0.090), so we also search **d = 1** as a check.
+
+**d = 0 with a mean**
 
 ```{r}
 # Define parameter ranges
@@ -177,7 +189,7 @@ i <- 1
 for (p in p_range) {
   for (q in q_range) {
 
-    # Fit ARIMA model with specified (p,d,q); d = 0, so a mean is included instead of drift
+    # Fit ARIMA model with specified (p,d,q); d = 0, so a mean is included
     model <- Arima(log_vix_ts, order = c(p, d, q), include.mean = TRUE)
 
     # Store model parameters and AIC/BIC/AICc values in matrix
@@ -196,17 +208,62 @@ colnames(results_vix) <- c("p", "d", "q", "AIC", "BIC", "AICc")
 highlight_row <- which.min(results_vix$AIC)
 
 # Generate kable table with highlighting for the row with the lowest AIC
-knitr::kable(results_vix, align = 'c', caption = "Comparison of ARIMA Models: Log VIX") %>%
+knitr::kable(results_vix, align = 'c', caption = "Comparison of ARIMA Models: Log VIX (d = 0)") %>%
+  kable_styling(full_width = FALSE, position = "center") %>%
+  row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
+```
+
+**d = 1.** No drift, since VIX has no trend.
+
+```{r}
+# Define parameter ranges
+p_range <- 0:2
+d <- 1
+q_range <- 0:2
+
+# Create an empty matrix to store results
+results_matrix <- matrix(NA, nrow = length(p_range) * length(q_range), ncol = 6)
+
+# Initialize index for matrix row
+i <- 1
+
+# Loop through combinations of ARIMA model parameters
+for (p in p_range) {
+  for (q in q_range) {
+
+    # Fit ARIMA model with specified (p,d,q); no drift, since VIX has no trend
+    model <- Arima(log_vix_ts, order = c(p, d, q))
+
+    # Store model parameters and AIC/BIC/AICc values in matrix
+    results_matrix[i, ] <- c(p, d, q, model$aic, model$bic, model$aicc)
+
+    # Increment row index
+    i <- i + 1
+  }
+}
+
+# Convert matrix to data frame
+results_vix_d1 <- as.data.frame(results_matrix)
+colnames(results_vix_d1) <- c("p", "d", "q", "AIC", "BIC", "AICc")
+
+# Find the row with the lowest AIC
+highlight_row <- which.min(results_vix_d1$AIC)
+
+# Generate kable table with highlighting for the row with the lowest AIC
+knitr::kable(results_vix_d1, align = 'c', caption = "Comparison of ARIMA Models: Log VIX (d = 1)") %>%
   kable_styling(full_width = FALSE, position = "center") %>%
   row_spec(highlight_row, bold = TRUE, background = "#FFFF99")
 ```
 :::
 
 ::: {.callout-note title="Interpretation"}
-- **Party-line voting:** **ARIMA(0,1,1)** has both the lowest AIC (−280.6) and the lowest BIC (−271.7), matching the single lag-1 ACF spike from the EDA. Adding AR or extra MA terms only makes AIC and BIC worse.
-- **Log EPU (d = 1):** AIC and BIC disagree. AIC picks **ARIMA(1,1,1)** (−99.2), while BIC picks the simplest model, **ARIMA(0,1,0)** (−85.2), because it penalizes extra parameters more. That fits the EDA, where the differenced log series looked close to white noise.
-- **Log EPU (d = 0 with trend):** AIC picks **ARIMA(2,0,1)** (−104.3), but its MA1 is −1.0, at the invertibility boundary, so we set it aside. BIC picks **ARIMA(1,0,0) with a trend** (−90.7). Diagnostics will decide between this model and the d = 1 candidates.
-- **Log VIX:** AIC picks **ARIMA(2,0,1)** (−66.3), while BIC picks **ARIMA(1,0,0)** (−53.7), matching the single PACF spike from the EDA. Diagnostics will decide between them.
+- **Party-line voting:** **ARIMA(0,1,1)** has both the lowest AIC (−280.0) and the lowest BIC (−271.1), matching the single lag-1 ACF spike from the EDA. Adding AR or extra MA terms only makes AIC and BIC worse.
+- **Log EPU (d = 1):** AIC and BIC disagree. AIC picks **ARIMA(1,1,1)** (−99.2), while BIC picks the simplest model, **ARIMA(0,1,0)** (−85.2), because it penalizes extra parameters more.
+- **Log EPU (d = 0 with trend):** AIC picks **ARIMA(2,0,1)** (−104.3), but its MA1 is −1.0, at the invertibility boundary, so we set it aside. BIC picks **ARIMA(1,0,0) with a trend** (−90.7), matching the single PACF spike from the EDA.
+- **Log VIX (d = 0):** AIC picks **ARIMA(2,0,1)** (−66.3), while BIC picks **ARIMA(1,0,0)** (−53.7), matching the single PACF spike from the EDA.
+- **Log VIX (d = 1):** AIC and BIC both pick **ARIMA(1,1,1)** (AIC −59.2, BIC −50.3).
+
+Diagnostics (Step 3) decide between the candidates for each series.
 :::
 
 # Step 2: auto.arima()
@@ -232,9 +289,9 @@ auto.arima(log_vix_ts)
 :::
 
 ::: {.callout-note title="Interpretation"}
-- **Party-line voting:** `auto.arima()` also chooses **ARIMA(0,1,1)** (MA1 = −0.75), without drift. Its AIC (−281.6) is slightly lower than our version with drift (−280.6), so the drift term is not needed.
-- **Log EPU:** `auto.arima()` chooses **ARIMA(0,1,0)** without drift, a random walk, agreeing with BIC for d = 1. But `auto.arima()` chooses d with a KPSS test around a constant **level**, which doesn't allow for a trend. A series that is stationary around a rising trend fails that test, so `auto.arima()` differences it. It never considers the d = 0 trend model, so this choice doesn't settle the question.
-- **Log VIX:** `auto.arima()` chooses **ARIMA(1,0,0)** with a mean (AR1 = 0.78), agreeing with BIC and the EDA.
+- **Party-line voting:** `auto.arima()` also chooses **ARIMA(0,1,1)** (MA1 = −0.75), without drift. Its AIC (−280.9) is slightly lower than our version with drift (−280.0), so the drift term is not needed.
+- **Log EPU:** `auto.arima()` chooses **ARIMA(0,1,0)**, a random walk, agreeing with BIC for d = 1. But `auto.arima()` chooses d with a KPSS test around a constant **level**, which doesn't allow for a trend. A series that is stationary around a rising trend fails that test, so `auto.arima()` differences it and never considers the d = 0 trend model. We compare the two directly in Step 3.
+- **Log VIX:** `auto.arima()` chooses **ARIMA(1,0,0)** with a mean (AR1 = 0.78), agreeing with BIC for d = 0 and the EDA.
 :::
 
 # Step 3: Model Diagnostics
@@ -252,6 +309,8 @@ We check each candidate model's residuals with `sarima()`. A good model leaves r
 
 **ARIMA(0,1,1)**
 
+`sarima()` includes a constant (drift) when d = 1, so this output also tests whether drift is needed.
+
 ```{r}
 # Set seed for reproducibility
 set.seed(345)
@@ -268,25 +327,25 @@ cat(model_output[start_line:end_line], sep = "\n")
 ```
 
 ```{r}
-# Residual distribution
-fit_party <- Arima(party_ts, order = c(0, 1, 1), include.drift = TRUE)
+# Residual distribution of the chosen model (no drift)
+fit_party <- Arima(party_ts, order = c(0, 1, 1))
 gghistogram(residuals(fit_party), add.normal = TRUE) +
   ggtitle("Residual Distribution: ARIMA(0,1,1)")
 ```
 
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero with fairly constant variance. A few large negative residuals (2013, 2017) mark sudden one-quarter drops in party-line voting.
+- **Residual plot:** fluctuates around zero with fairly constant variance. A few large negative residuals mark sudden one-quarter drops in party-line voting, mostly in post-election Q4s.
 - **ACF of residuals:** all spikes are inside the bounds, so no autocorrelation is left.
 - **Q-Q plot and histogram:** residuals are close to normal, with a slightly longer lower tail from those sudden drops.
-- **Ljung-Box:** all p-values are above 0.05 (about 0.35–0.85), so the residuals are consistent with white noise.
-- **Coefficients:** MA1 = −0.76 is highly significant (p \< 0.001). The constant (0.0019, p = 0.29) is not significant, which confirms that the drift term is not needed.
+- **Ljung-Box:** all p-values are above 0.05, so the residuals are consistent with white noise.
+- **Coefficients:** MA1 = −0.77 is highly significant (p \< 0.001). The constant (0.0019, p = 0.29) is not significant, which confirms that the drift term is not needed.
 
-This model fits well.
+This model fits well. Without drift, MA1 = −0.75.
 :::
 
 ### Log EPU
 
-**ARIMA(1,1,1)**
+**ARIMA(1,1,1)** (AIC pick, d = 1)
 
 ```{r}
 # Set seed for reproducibility
@@ -303,33 +362,23 @@ end_line <- length(model_output)  # Last line of output
 cat(model_output[start_line:end_line], sep = "\n")
 ```
 
-```{r}
-# Residual distribution
-fit_epu_111 <- Arima(log_epu_ts, order = c(1, 1, 1), include.drift = TRUE)
-gghistogram(residuals(fit_epu_111), add.normal = TRUE) +
-  ggtitle("Residual Distribution: ARIMA(1,1,1)")
-```
-
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero, with larger residuals in 2020 and 2025.
-- **ACF of residuals:** all spikes are inside the bounds.
-- **Q-Q plot:** close to normal, with a heavier upper tail from the 2020 and 2025 spikes.
-- **Ljung-Box:** all p-values are above 0.05.
-- **Coefficients:** AR1 = 0.81 and the constant are significant, but **MA1 = −1.0000**, exactly at the invertibility boundary.
+- **Residuals:** fluctuate around zero, with larger residuals in 2020 and 2025. The ACF is inside the bounds and all Ljung-Box p-values are above 0.05.
+- **Coefficients:** AR1 = 0.81 and the constant are significant, but **MA1 = −1.00**, exactly at the invertibility boundary.
 
-An MA coefficient of −1 cancels the differencing, which is the classic sign of **over-differencing**: the model is really an AR(1) around a straight-line trend. We reject it as written because it is non-invertible, but it points to the d = 0 trend model, which we fit directly below.
+An MA coefficient of −1 cancels the differencing, which is the classic sign of **over-differencing**: the model is really an AR(1) around a straight-line trend. We reject it as written because it is non-invertible, but it points to the d = 0 trend model below.
 :::
 
-**ARIMA(1,0,0) with linear trend**
+**ARIMA(1,0,0) with linear trend** (BIC pick, d = 0)
 
 With d = 0, `sarima()` only includes a mean, so we pass the time trend through `xreg`.
 
 ```{r}
-# Set seed for reproducibility
-set.seed(345)
-
 # Linear time trend: 1, 2, ..., n (one step per quarter)
 trend <- 1:length(log_epu_ts)
+
+# Set seed for reproducibility
+set.seed(345)
 
 ##### Capture ARIMA(1,0,0) + trend model output for diagnostics #####
 model_output <- capture.output(sarima(log_epu_ts, 1, 0, 0, xreg = trend))
@@ -350,16 +399,16 @@ gghistogram(residuals(fit_epu_trend), add.normal = TRUE) +
 ```
 
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero; the largest residuals are the 2025 tariffs (about 0.5) and COVID-19 (about 0.45).
-- **ACF of residuals:** all spikes are well inside the bounds, cleaner than the random walk, which has a borderline spike at lag 2.
+- **Residual plot:** fluctuates around zero; the largest residuals are the 2025 tariffs and COVID-19.
+- **ACF of residuals:** all spikes are well inside the bounds.
 - **Q-Q plot and histogram:** close to normal, with a slightly heavier upper tail from the 2020 and 2025 spikes.
-- **Ljung-Box:** all p-values are above 0.05 (the lowest, about 0.33, is at lag 2), so no autocorrelation is left.
+- **Ljung-Box:** all p-values are above 0.05, so no autocorrelation is left.
 - **Coefficients:** all three are significant. AR1 = 0.80 (p \< 0.001) means about 80% of a shock remains after one quarter, so EPU spikes fade within a couple of years. The trend (0.0045 per quarter, p = 0.003) means EPU's baseline rises about 1.8% per year, from about 83 in 1990 to about 160 in 2026.
 
 This is the model ARIMA(1,1,1) was approximating, without the boundary problem. It passes every diagnostic and all its terms are significant.
 :::
 
-**ARIMA(0,1,0)**
+**ARIMA(0,1,0)** (BIC pick for d = 1, and `auto.arima()`'s choice)
 
 ```{r}
 # Set seed for reproducibility
@@ -376,39 +425,29 @@ end_line <- length(model_output)  # Last line of output
 cat(model_output[start_line:end_line], sep = "\n")
 ```
 
-```{r}
-# Residual distribution
-fit_epu_010 <- Arima(log_epu_ts, order = c(0, 1, 0), include.drift = TRUE)
-gghistogram(residuals(fit_epu_010), add.normal = TRUE) +
-  ggtitle("Residual Distribution: ARIMA(0,1,0)")
-```
-
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero, with the largest residuals at COVID-19 (2020) and the 2025 tariffs.
-- **ACF of residuals:** only lag 2 touches the bound (about −0.17); everything else is inside.
-- **Q-Q plot and histogram:** close to normal, with a slightly heavier upper tail.
-- **Ljung-Box:** all p-values are above 0.05 (the lowest, about 0.1, is at lag 2).
+- **Residuals:** fluctuate around zero, with the largest residuals at COVID-19 and the 2025 tariffs. Only lag 2 touches the ACF bound; all Ljung-Box p-values are above 0.05.
 - **Coefficients:** the constant (0.0044, p = 0.76) is not significant, so there is no drift.
 
 This is a **random walk**: quarter-to-quarter changes in log EPU can't be predicted from the series' own past. It passes the diagnostics, but its only parameter is not significant.
 :::
 
-**Choosing between the random walk and the trend model**
+**Choosing between the trend model and the random walk**
 
-The unit-root tests don't settle it: ADF can't reject a unit root (p = 0.080), and KPSS can't reject stationarity around a trend either (p = 0.066). So we compare forecasts, using the same 12-quarter holdout as Step 4.
+The unit-root tests don't settle it, so we compare forecasts on the 12-quarter holdout. This is also a direct comparison of our manual choice with `auto.arima()`'s.
 
 ```{r}
 ###### Holdout comparison for log EPU ######
 epu_train <- window(log_epu_ts, end = c(2023, 3))
 epu_test <- window(log_epu_ts, start = c(2023, 4))
 
-f_epu_trend <- forecast(Arima(epu_train, order = c(1, 0, 0), include.drift = TRUE), h = length(epu_test))
-f_epu_rw <- forecast(Arima(epu_train, order = c(0, 1, 0)), h = length(epu_test))
+f_epu_1 <- forecast(Arima(epu_train, order = c(1, 0, 0), include.drift = TRUE), h = length(epu_test))
+f_epu_2 <- forecast(Arima(epu_train, order = c(0, 1, 0)), h = length(epu_test))
 
 epu_accuracy <- data.frame(
-  Model = c("ARIMA(1,0,0) with trend", "ARIMA(0,1,0) random walk"),
-  MAE = c(accuracy(f_epu_trend, epu_test)["Test set", "MAE"], accuracy(f_epu_rw, epu_test)["Test set", "MAE"]),
-  RMSE = c(accuracy(f_epu_trend, epu_test)["Test set", "RMSE"], accuracy(f_epu_rw, epu_test)["Test set", "RMSE"])
+  Model = c("ARIMA(1,0,0) with trend (d = 0)", "ARIMA(0,1,0) random walk (d = 1)"),
+  MAE = c(accuracy(f_epu_1, epu_test)["Test set", "MAE"], accuracy(f_epu_2, epu_test)["Test set", "MAE"]),
+  RMSE = c(accuracy(f_epu_1, epu_test)["Test set", "RMSE"], accuracy(f_epu_2, epu_test)["Test set", "RMSE"])
 )
 
 knitr::kable(epu_accuracy, align = 'c', digits = 3, caption = "Log EPU: Forecast Accuracy on the Test Set (2023 Q4–2026 Q3)") %>%
@@ -423,7 +462,7 @@ knitr::kable(epu_accuracy, align = 'c', digits = 3, caption = "Log EPU: Forecast
 
 ### Log VIX
 
-**ARIMA(2,0,1)**
+**ARIMA(2,0,1)** (AIC pick, d = 0)
 
 ```{r}
 # Set seed for reproducibility
@@ -440,24 +479,14 @@ end_line <- length(model_output)  # Last line of output
 cat(model_output[start_line:end_line], sep = "\n")
 ```
 
-```{r}
-# Residual distribution
-fit_vix_201 <- Arima(log_vix_ts, order = c(2, 0, 1), include.mean = TRUE)
-gghistogram(residuals(fit_vix_201), add.normal = TRUE) +
-  ggtitle("Residual Distribution: ARIMA(2,0,1)")
-```
-
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero, with large spikes in 2008 (about 4.5) and 2020 (about 4).
-- **ACF of residuals:** all spikes are inside the bounds.
-- **Q-Q plot:** a heavy upper tail from the crisis spikes.
-- **Ljung-Box:** all p-values are above 0.05.
-- **Coefficients:** AR1 (−0.10, p = 0.095) is not significant, and **MA1 = 1.0000** is exactly at the invertibility boundary, the same problem as EPU's ARIMA(1,1,1).
+- **Residuals:** large spikes in 2008 and 2020; the ACF is inside the bounds and all Ljung-Box p-values are above 0.05.
+- **Coefficients:** AR1 (−0.10, p = 0.095) is not significant, and **MA1 = 1.00** is exactly at the invertibility boundary, the same problem as EPU's ARIMA(1,1,1).
 
 The model is non-invertible and has an insignificant term, so we reject it despite its lower AIC.
 :::
 
-**ARIMA(1,0,0)**
+**ARIMA(1,0,0)** (BIC pick, d = 0, and `auto.arima()`'s choice)
 
 ```{r}
 # Set seed for reproducibility
@@ -476,19 +505,66 @@ cat(model_output[start_line:end_line], sep = "\n")
 
 ```{r}
 # Residual distribution
-fit_vix_100 <- Arima(log_vix_ts, order = c(1, 0, 0), include.mean = TRUE)
-gghistogram(residuals(fit_vix_100), add.normal = TRUE) +
+fit_vix <- Arima(log_vix_ts, order = c(1, 0, 0), include.mean = TRUE)
+gghistogram(residuals(fit_vix), add.normal = TRUE) +
   ggtitle("Residual Distribution: ARIMA(1,0,0)")
 ```
 
 ::: {.callout-note title="Interpretation"}
-- **Residual plot:** fluctuates around zero, but with large positive spikes at the 2008 financial crisis (about 4.8) and COVID-19 (about 3.9).
+- **Residual plot:** fluctuates around zero, but with large positive spikes at the 2008 financial crisis and COVID-19.
 - **ACF of residuals:** all spikes are inside the bounds.
 - **Q-Q plot and histogram:** the residuals are **right-skewed** with a heavy upper tail. Market panics push VIX up far more sharply than an AR(1) expects.
-- **Ljung-Box:** all p-values are above 0.05 (the lowest, about 0.15, is at lag 5).
+- **Ljung-Box:** all p-values are above 0.05.
 - **Coefficients:** AR1 = 0.78 and the mean (2.92 on the log scale, about 18.5 on the VIX scale) are both highly significant.
 
-The model captures the autocorrelation, but not the size of crisis spikes. As Lab 12 notes for financial data, an ARCH/GARCH model would be needed to model the changing volatility. We keep this model as the best ARIMA option.
+The model captures the autocorrelation, but not the size of crisis spikes. As Lab 12 notes for financial data, an ARCH/GARCH model would be needed to model the changing volatility.
+:::
+
+**ARIMA(1,1,1)** (AIC and BIC pick, d = 1)
+
+```{r}
+# Set seed for reproducibility
+set.seed(345)
+
+##### Capture ARIMA(1,1,1) model output for diagnostics #####
+model_output <- capture.output(sarima(log_vix_ts, 1, 1, 1, no.constant = TRUE))
+
+# Find the line numbers dynamically based on a keyword
+start_line <- grep("Coefficients", model_output)  # Locate where coefficient details start
+end_line <- length(model_output)  # Last line of output
+
+# Print the relevant section automatically
+cat(model_output[start_line:end_line], sep = "\n")
+```
+
+::: {.callout-note title="Interpretation"}
+- **Residuals:** nearly identical to ARIMA(1,0,0): spikes at 2008 and 2020, a heavy upper tail in the Q-Q plot, the ACF inside the bounds, and all Ljung-Box p-values above 0.05.
+- **Coefficients:** AR1 = 0.79, and **MA1 = −1.00**, exactly at the invertibility boundary. An MA coefficient of −1 cancels the differencing, the sign of **over-differencing**: like EPU's ARIMA(1,1,1), this model is just the stationary AR(1) above written with an extra difference. We reject it as non-invertible.
+:::
+
+**Choosing between d = 0 and d = 1**
+
+```{r}
+###### Holdout comparison for log VIX ######
+vix_train <- window(log_vix_ts, end = c(2023, 3))
+vix_test <- window(log_vix_ts, start = c(2023, 4))
+
+f_vix_1 <- forecast(Arima(vix_train, order = c(1, 0, 0), include.mean = TRUE), h = length(vix_test))
+f_vix_2 <- forecast(Arima(vix_train, order = c(1, 1, 1)), h = length(vix_test))
+
+vix_accuracy <- data.frame(
+  Model = c("ARIMA(1,0,0) with mean (d = 0)", "ARIMA(1,1,1) (d = 1)"),
+  MAE = c(accuracy(f_vix_1, vix_test)["Test set", "MAE"], accuracy(f_vix_2, vix_test)["Test set", "MAE"]),
+  RMSE = c(accuracy(f_vix_1, vix_test)["Test set", "RMSE"], accuracy(f_vix_2, vix_test)["Test set", "RMSE"])
+)
+
+knitr::kable(vix_accuracy, align = 'c', digits = 3, caption = "Log VIX: Forecast Accuracy on the Test Set (2023 Q4–2026 Q3)") %>%
+  kable_styling(full_width = FALSE, position = "center")
+```
+
+::: {.callout-note title="Interpretation"}
+- **The two models give identical forecasts** (MAE 0.091, RMSE 0.125). Because MA1 = −1 cancels the differencing, ARIMA(1,1,1) collapses into the same AR(1) around a mean as the d = 0 model.
+- **We keep ARIMA(1,0,0) with a mean** for log VIX. ADF was borderline, but KPSS did not reject stationarity, and the best d = 1 model turns out to be the d = 0 model in disguise. Differencing adds nothing.
 :::
 ::::::::::
 
@@ -497,16 +573,16 @@ The model captures the autocorrelation, but not the size of crisis spikes. As La
 ::: {.callout-note title="Best Models"}
 | Series | Best model | Why |
 |------------------------|------------------------|------------------------|
-| Party-line voting | **ARIMA(0,1,1)**, no drift | Lowest AIC and BIC, chosen by `auto.arima()`, clean diagnostics |
+| Party-line voting | **ARIMA(0,1,1)**, no drift | Lowest AIC and BIC, chosen by `auto.arima()`, clean diagnostics; drift not significant |
 | Log EPU | **ARIMA(1,0,0)** with linear trend | ARIMA(1,1,1)'s MA1 = −1 signals over-differencing; the trend model has clean diagnostics, all terms significant, and beats the random walk on the holdout |
-| Log VIX | **ARIMA(1,0,0)** with mean | The AIC pick ARIMA(2,0,1) is non-invertible (MA1 = 1); this model passes Ljung-Box, with heavy-tailed residuals |
+| Log VIX | **ARIMA(1,0,0)** with mean | The d = 0 AIC pick ARIMA(2,0,1) is non-invertible (MA1 = 1); the best d = 1 model, ARIMA(1,1,1), has MA1 = −1 and reduces to this model; this model passes Ljung-Box, with heavy-tailed residuals |
 
-Wherever AIC and BIC disagreed, the lower-AIC model had an MA coefficient at the invertibility boundary, so the BIC choices are the better models. For log EPU, that boundary fit was also a sign that the series is stationary around a trend rather than a random walk.
+Wherever AIC and BIC disagreed, the lower-AIC model had an MA coefficient at the invertibility boundary, so the BIC choices are the better models. For log EPU and log VIX, the best d = 1 model had MA1 = −1, a sign of over-differencing: both series are stationary (EPU around a trend, VIX around a mean) rather than random walks.
 
 **Model equations** (with $w_t$ as white noise, and $t$ counting quarters from 1990 Q1, $t = 1$):
 
 $$
-\text{Party-line: } (1-B)\,x_t = (1 - 0.76B)\,w_t
+\text{Party-line: } (1-B)\,x_t = (1 - 0.75B)\,w_t
 $$
 
 $$
@@ -582,9 +658,9 @@ knitr::kable(results_df, align = 'c', digits = 4, row.names = FALSE,
 ```
 
 ::: {.callout-note title="Interpretation"}
-- **ARIMA(0,1,1) has the lowest test error** (MAE 0.085, MSE 0.0097). Drift is next (MAE 0.105), then naïve (0.114) and mean (0.182).
+- **ARIMA(0,1,1) has the lowest test error** (MAE 0.085, MSE 0.0097). Drift is next (MAE 0.104), then naïve (0.114) and mean (0.183).
 - **Mean does worst** because the series has shifted upward: the training average (about 0.60) is far below the 2023–2026 values (average 0.78).
-- **Naïve repeats 2023 Q3 (0.67)**, an unusually low quarter. ARIMA(0,1,1) forecasts a weighted average of recent quarters (about 0.72), so one low quarter pulls it down less.
+- **Naïve repeats 2023 Q3 (0.67)**, an unusually low quarter. ARIMA(0,1,1) forecasts a weighted average of recent quarters, so one low quarter pulls it down less.
 - **All four methods under-predict** the test period, because party-line voting hit record highs in 2025 that no flat or slow-trend forecast anticipates.
 
 ARIMA(0,1,1) beats every simple benchmark, so it is the better forecasting model.
@@ -619,6 +695,6 @@ autoplot(forecast_result) +
 ::: {.callout-note title="Interpretation"}
 - **The forecast is flat at about 0.78**: the model expects roughly 78% of roll calls to be party-line votes each quarter through 2028 Q3. That is a weighted average of recent quarters, below the 2025 peak (0.89) and above the low 2026 Q3 value (0.70).
 - **No drift:** the model doesn't extend the long-run upward trend. It treats the current level as the best guess.
-- **The uncertainty is wide:** the 95% interval grows from 0.61–0.96 in 2026 Q4 to 0.57–1.00 by 2028 Q3, so either a return to 2010s levels or a new record is plausible.
+- **The uncertainty is wide:** the 95% interval grows from 0.60–0.96 in 2026 Q4 to 0.57–1.00 by 2028 Q3, so either a return to 2010s levels or a new record is plausible.
 - **Caveats:** 2026 Q4 is a post-midterm lame-duck session, when party-line shares have historically dropped, so the first forecast is probably too high. The upper bound also approaches 1, which a share can't go above.
 :::
