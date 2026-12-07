@@ -166,6 +166,7 @@ tseries::kpss.test(epu_ts, null = "Level")
 wrap_plots(ggAcf(vix_ts, 40) + ggtitle("ACF: VIX"),
            ggPacf(vix_ts, 40) + ggtitle("PACF: VIX"), ncol = 1)
 tseries::adf.test(vix_ts)
+tseries::kpss.test(vix_ts, null = "Level")
 ```
 :::
 
@@ -277,6 +278,7 @@ wrap_plots(p1, p2, ncol = 1)
 
 ```{r}
 tseries::adf.test(log_vix_ts)
+tseries::kpss.test(log_vix_ts, null = "Level")
 ```
 
 ```{r}

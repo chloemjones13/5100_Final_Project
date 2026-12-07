@@ -104,15 +104,13 @@ party_majorities <- function(votes, members) {
 # Flag each roll call as party-line and attach its date.
 flag_party_line <- function(majorities, rollcalls) {
     majorities |>
-        filter(!is.na(dem), !is.na(rep)) |>
-        mutate(party_line = dem != rep) |>
+        mutate(party_line = coalesce(dem != rep, FALSE)) |> 
         inner_join(rollcalls |> select(congress, chamber, rollnumber, date),
             by = c("congress", "chamber", "rollnumber")
         ) |>
         mutate(date = as.Date(date)) |>
         filter(date >= START_DATE, date <= END_DATE)
 }
-
 # Quarterly share of party-line votes (plus vote counts, to spot thin quarters).
 quarterly_party_line <- function(flagged, ...) {
     flagged |>
