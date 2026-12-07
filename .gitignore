@@ -5,3 +5,6 @@ data
 .DS_Store
 **/.DS_Store
 countypres_2000-2024.csv
+
+notebooks/01_two-sample-t-test_files/
+notebooks/EDA/Voteview_eda_files/
