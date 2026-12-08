@@ -35,7 +35,7 @@ library(knitr)
 library(dplyr)
 library(here)
 
-df <- read.csv("../../data/raw-data/HSall_members.csv")
+df <- read.csv("data/raw-data/HSall_members.csv")
 
 df <- df |>
     select(congress, chamber, state_abbrev, party_code, bioname, nominate_dim1, nominate_dim2)
@@ -164,7 +164,7 @@ p2 <- ggplot(df1, aes(x = abs_dim1, fill = factor(congress))) +
 
 p2
 
-ggsave(here("notebooks/EDA/voteview_eda_figures/p2.png"), plot = p2)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p2.png"), plot = p2, width = 10, height = 5.625)
 
 ```
 
@@ -182,11 +182,14 @@ p3 <- ggplot(df1, aes(x = factor(congress), y = abs_dim1, fill = factor(congress
     y = "Absolute DW-NOMINATE Score",
     fill = "Congress"
   ) +
+  scale_fill_manual(
+    values = rep(c("#779DCC", "#9F3138"),
+    )) + 
   theme_minimal()
 
 p3
 
-ggsave(here("notebooks/EDA/voteview_eda_figures/p3.png"), plot = p3)
+ggsave(here("notebooks/EDA/voteview_eda_figures/p3.png"), plot = p3, width = 10, height = 5.625)
 
 ```
 
@@ -224,6 +227,36 @@ ggsave(here("notebooks/EDA/voteview_eda_figures/p4.png"), plot = p4)
 ```
 
 This boxplot compares the distributuons of asbolute DW-NOMINATE scores acorss Democrats and Republicans in the 97th and 118th Congresses. In the 97th Congress,Democrats and Republicans had very similar median scores. By the 118th Congress, Republicans showed a substanitally higher median, while Democrats experienced a smaller increase. These differences suggest that the overall increase in ideological extremity is greater among Republicans. 
+
+```{r}
+
+p9 <- df |>
+  group_by(congress, party) |>
+  summarize(mean_dim1 = mean(nominate_dim1, na.rm = TRUE)) |>
+  ggplot(aes(x = congress, y = mean_dim1, color = party, group = party)) +
+  geom_hline(yintercept = 0, color = "#E2BB91", linewidth = 1.2) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Ideological Extremity by Party Over Time",
+    x = "Congress",
+    y = "Average DW-NOMINATE",
+    color = "Party"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Democrat" = "#2166AC",
+      "Republican" = "#B2182B",
+      "Other" = "#18b24b"
+    )
+  ) +
+  theme_minimal()
+
+p9
+
+ggsave(here("notebooks/EDA/voteview_eda_figures/p9.png"), plot = p9, width = 10, height = 5.625)
+
+```
 
 ```{r}
 
