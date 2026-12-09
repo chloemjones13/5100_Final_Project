@@ -28,7 +28,7 @@ library(knitr)
 library(dplyr)
 
 
-df <- read.csv("../data/raw-data/HSall_members.csv")
+df <- read.csv("data/raw-data/HSall_members.csv")
 head(df)
 
 ```
@@ -53,6 +53,9 @@ df <- df |>
         abs_dim1 = abs(nominate_dim1))
 
 head(df)
+
+colSums(is.na(df))
+sum(duplicated(df))
 
 write_csv(df, "../data/processed-data/cleaned_HSall_members.csv")
 
