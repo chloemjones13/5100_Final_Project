@@ -57,7 +57,7 @@ head(df)
 colSums(is.na(df))
 sum(duplicated(df))
 
-write_csv(df, "../data/processed-data/cleaned_HSall_members.csv")
+write_csv(df, "data/processed-data/cleaned_HSall_members.csv")
 
 ```
 
@@ -77,6 +77,27 @@ df |>
     geom_boxplot() + ggtitle("DW_NOMINATE Score")
 
 ```
+
+### Assumptions:
+
+```{r}
+# 97th Congress Assumptions
+qqnorm(df$abs_dim1[df$congress == "97th"])
+qqline(df$abs_dim1[df$congress == "97th"])
+
+shapiro.test(df$abs_dim1[df$congress == "97th"])
+
+```
+
+```{r}
+# 118th Congress Assumptions
+qqnorm(df$abs_dim1[df$congress == "118th"])
+qqline(df$abs_dim1[df$congress == "118th"])
+
+shapiro.test(df$abs_dim1[df$congress == "118th"])
+
+```
+
 
 ### T-Test results:
 
