@@ -23,8 +23,6 @@ We examine polarization at two levels: ideological extremity and party-line voti
 | [U.S. Census Bureau](https://www.census.gov/) | County population density, income, and education from the Decennial Census and ACS | 2000 and 2020–2024 |
 | [USDA Economic Research Service](https://www.ers.usda.gov/) | Rural-Urban Continuum Codes | County classification |
 | [Federal Reserve Economic Data (FRED)](https://fred.stlouisfed.org/) | Economic Policy Uncertainty (EPU), VIX, 10-year Treasury yield, and recession indicator | Joint time-series window: 1990–2026 |
-| [Yahoo Finance](https://finance.yahoo.com/) | S&P 500 data | Joint time-series window: 1990–2026 |
-| Manually compiled political event records | Government shutdowns and debt-ceiling standoffs | Selected events |
 
 County-level datasets are matched using FIPS codes. Unmatched counties are excluded. The time-series analysis uses calendar quarters to align congressional voting and economic data and reduce the impact of low monthly congressional voting activity.
 
