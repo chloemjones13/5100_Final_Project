@@ -1,0 +1,174 @@
+---
+title: "Landslide Counties and Rural-Urban Classification"
+format: html
+---
+
+## Research question and hypotheses
+
+Is landslide status in the 2024 presidential election associated with county metropolitan status?
+
+- **Null hypothesis (**$H_0$): Landslide status and metropolitan status are independent.
+- **Alternative hypothesis (**$H_a$): Landslide status and metropolitan status are associated.
+- **Significance level:** $\alpha = 0.05$.
+- **Unit of analysis:** One county in 2024.
+
+A landslide is defined as an absolute Democratic–Republican vote margin of at least 20 percentage points (a 60–40 split in a two-party election). This is our project's definition. Vote shares use all valid presidential votes, including minor-party votes. USDA codes 1–3 identify metropolitan counties and codes 4–9 identify nonmetropolitan counties.
+
+## Load libraries and data
+
+```{r}
+library(tidyverse)
+
+# Paths assume the notebook runs from the notebooks folder.
+elections <- read_csv("../data/countypres_2000-2024.csv",
+                      col_types = cols(county_fips = col_character()))
+rural_urban <- read_csv("../data/Ruralurbancontinuumcodes2023.csv",
+                       col_types = cols(FIPS = col_character()))
+```
+
+## Clean election data
+
+```{r}
+elections_2024 <- elections %>%
+  filter(year == 2024, office == "US PRESIDENT", !is.na(county_fips)) %>%
+  mutate(county_fips = str_pad(county_fips, 5, pad = "0")) %>%
+  filter(str_detect(county_fips, "^[0-9]{5}$"),
+         substr(county_fips, 3, 5) != "000")
+
+# Prefer TOTAL rows to avoid double-counting voting methods.
+total_rows <- elections_2024 %>% filter(mode == "TOTAL")
+
+# Recover counties without TOTAL rows, as in the ANOVA cleaning.
+excluded_rows <- elections_2024 %>%
+  anti_join(total_rows, by = "county_fips") %>%
+  filter(!str_detect(candidate, "^TOTAL VOTES"),
+         !candidate %in% c("OVERVOTES", "UNDERVOTES"))
+
+# Check recovered vote totals before combining.
+vote_check <- excluded_rows %>%
+  group_by(county_fips, state) %>%
+  summarise(calculated_total = sum(candidatevotes),
+            reported_total = first(totalvotes),
+            distinct_totals = n_distinct(totalvotes),
+            .groups = "drop") %>%
+  mutate(matches = calculated_total == reported_total)
+
+vote_check %>% count(state, matches)
+stopifnot(all(vote_check$matches), all(vote_check$distinct_totals == 1))
+
+all_county_rows <- bind_rows(total_rows, excluded_rows)
+# Check consistent positive denominators for every included county.
+county_totals <- all_county_rows %>%
+  group_by(county_fips) %>%
+  summarise(n_totals = n_distinct(totalvotes), total = first(totalvotes),
+            .groups = "drop")
+stopifnot(all(county_totals$n_totals == 1),
+          all(is.finite(county_totals$total) & county_totals$total > 0))
+
+# Calculate absolute vote margins and classify landslides.
+elections_clean <- all_county_rows %>%
+  filter(party %in% c("DEMOCRAT", "REPUBLICAN")) %>%
+  group_by(county_fips, party) %>%
+  summarise(vote_share = sum(candidatevotes) / first(totalvotes),
+            .groups = "drop") %>%
+  pivot_wider(names_from = party, values_from = vote_share) %>%
+  mutate(abs_margin = abs(REPUBLICAN - DEMOCRAT) * 100,
+         landslide = if_else(abs_margin >= 20, "Yes", "No"))
+
+stopifnot(all(elections_clean$abs_margin >= 0 &
+              elections_clean$abs_margin <= 100, na.rm = TRUE))
+```
+
+## Clean USDA data and merge
+
+```{r}
+rural_urban_clean <- rural_urban %>%
+  filter(Attribute == "RUCC_2023") %>%
+  mutate(county_fips = str_pad(FIPS, 5, pad = "0"),
+         rucc = as.numeric(Value),
+         classification = case_when(
+           rucc %in% 1:3 ~ "Metro",
+           rucc %in% 4:9 ~ "Nonmetro"
+         )) %>%
+  select(county_fips, classification)
+
+stopifnot(!anyDuplicated(rural_urban_clean$county_fips))
+
+county_data <- elections_clean %>%
+  left_join(rural_urban_clean, by = "county_fips")
+
+chi_data <- county_data %>%
+  drop_na(landslide, classification) %>%
+  filter(is.finite(abs_margin))
+
+# Check final county coverage.
+n_distinct(elections_2024$county_fips)
+nrow(chi_data)
+stopifnot(!anyDuplicated(chi_data$county_fips))
+
+elections_2024 %>% distinct(county_fips, state) %>%
+  anti_join(chi_data, by = "county_fips") %>%
+  count(state, sort = TRUE)
+```
+
+## Contingency table and descriptive statistics
+
+```{r}
+A <- table(chi_data$classification, chi_data$landslide)
+A
+addmargins(A)
+round(prop.table(A, margin = 1) * 100, 2)
+```
+
+```{r}
+landslide_summary <- chi_data %>%
+  group_by(classification) %>%
+  summarise(landslide_pct = mean(landslide == "Yes") * 100,
+            .groups = "drop")
+
+landslide_summary
+
+landslide_plot <- ggplot(landslide_summary,
+                        aes(x = classification, y = landslide_pct,
+                            fill = classification)) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = paste0(round(landslide_pct, 1), "%")),
+            vjust = -0.4) +
+  scale_y_continuous(limits = c(0, 110)) +
+  labs(title = "Landslide Counties by Metropolitan Status",
+       x = "County classification",
+       y = "Counties with landslide margins (%)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+landslide_plot
+```
+
+## Check assumptions
+
+Both variables are categorical, and each county appears once. Neighboring counties may not be independent, which is a limitation. Expected frequencies should be sufficiently large for the chi-square approximation.
+
+```{r}
+stopifnot(nrow(A) == 2, ncol(A) == 2)
+expected <- chisq.test(A, correct = FALSE)$expected
+expected
+all(expected >= 5)
+```
+
+## Chi-square test of independence
+
+The test compares observed and expected counts under the null hypothesis. The degrees of freedom are $(R-1)(C-1)=1$. Following the lecture, use the uncorrected Pearson statistic when expected counts are adequate.
+
+```{r}
+# If the expected-count check fails, investigate before interpreting the test.
+stopifnot(all(expected >= 5))
+chi_results <- chisq.test(A, correct = FALSE)
+chi_results
+```
+
+
+## References
+
+- Gamage, P. *Hypothesis Testing*, slides 126–153 (chi-square test of independence).
+- MIT Election Lab, county presidential election returns, 2000–2024.
+- USDA Economic Research Service, 2023 Rural-Urban Continuum Codes.
